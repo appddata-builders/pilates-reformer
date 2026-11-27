@@ -94,6 +94,7 @@ export default async function AlumnosPage({ searchParams }: { searchParams: Sear
       birthdate: schema.user.birthdate,
       enabled: schema.user.enabled,
       createdAt: schema.user.createdAt,
+      cognitoId: schema.user.cognitoId,
     })
     .from(schema.user)
     .where(eq(schema.user.role, "alumno"))
@@ -223,7 +224,8 @@ export default async function AlumnosPage({ searchParams }: { searchParams: Sear
   const coachRows: CoachTableRow[] = coachUsers.map((coach) => ({
     id: coach.id,
     name: coach.name,
-    email: coach.email,
+    // Un coach siempre tiene cuenta: se da de alta con su correo.
+    email: coach.email ?? "",
     phone: coach.phone,
     enabled: coach.enabled !== false,
     classesThisMonth: monthMap.get(coach.name) ?? 0,
@@ -257,6 +259,7 @@ export default async function AlumnosPage({ searchParams }: { searchParams: Sear
       id: alumno.id,
       name: alumno.name,
       email: alumno.email,
+      hasAccount: alumno.cognitoId != null,
       phone: alumno.phone,
       notes: alumno.notes,
       birthdate: alumno.birthdate,

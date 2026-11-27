@@ -269,3 +269,74 @@ export async function getPendingBalance(db: AnyDb, userId: string): Promise<numb
 
   return rows.reduce((sum, row) => sum + row.amount, 0)
 }
+
+export type UncoveredBookingOutcome = {
+  /** Adeudo que quedó registrado por la clase suelta. */
+  pendingAmount?: number
+  /** La reserva se cubrió con la clase muestra, sin costo. */
+  trialRedeemed: boolean
+  /** El lugar quedó apartado pero no hay precio de clase individual. */
+  chargeFailed: boolean
+}
+
+/**
+ * Una reserva que ningún plan cubrió: o redime la clase muestra, o queda como
+ * adeudo de clase individual. Es la misma regla al reservar desde /agendar que
+ * cuando el staff aparta el lugar por alguien.
+ */
+export async function settleUncoveredBooking(
+  db: AnyDb,
+  params: {
+    userId: string
+    userName: string
+    bookingId: string
+    scheduleSlotId: string
+    bookingDate: Date
+    useTrialClass: boolean
+  },
+): Promise<UncoveredBookingOutcome> {
+  const [slot] = await db
+    .select({
+      className: schema.scheduleSlot.className,
+      startTime: schema.scheduleSlot.startTime,
+    })
+    .from(schema.scheduleSlot)
+    .where(eq(schema.scheduleSlot.id, params.scheduleSlotId))
+    .limit(1)
+  const className = slot?.className ?? "Clase"
+
+  const trial = params.useTrialClass
+    ? await consumeTrialClass(db, {
+        userId: params.userId,
+        userName: params.userName,
+        className,
+        bookingDate: params.bookingDate,
+        bookingId: params.bookingId,
+      })
+    : null
+  if (trial?.ok === true) return { trialRedeemed: true, chargeFailed: false }
+  if (trial != null) {
+    console.warn("[reserva] Clase muestra no aplicada, se cobra:", trial.error)
+  }
+
+  const charge = await chargeIndividualClass(db, {
+    userId: params.userId,
+    userName: params.userName,
+    className,
+    bookingDate: params.bookingDate,
+    startTime: slot?.startTime ?? "",
+    bookingId: params.bookingId,
+  })
+  if (charge.ok) return { pendingAmount: charge.amount, trialRedeemed: false, chargeFailed: false }
+
+  // Sin plan individual configurado no hay precio que cobrar: el lugar queda
+  // apartado, pero el estudio tiene que enterarse o la clase se va gratis sin
+  // que nadie lo note.
+  console.error("[reserva] No se pudo registrar el adeudo:", charge.error)
+  await notifyStaffChargeNotRegistered(db, {
+    userName: params.userName,
+    className,
+    bookingDate: params.bookingDate,
+  })
+  return { trialRedeemed: false, chargeFailed: true }
+}

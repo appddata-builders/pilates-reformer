@@ -12,6 +12,8 @@ import {
   findDuplicatePlan,
 } from "@/lib/site/plans"
 import { requestPlan } from "@/lib/plan-requests"
+import { loadReceiptLineDtos } from "@/lib/pending-payments"
+import type { ReceiptLineDto } from "@/lib/payment-instructions"
 import { previewCoupon, type CouponPreview } from "@/lib/coupons"
 
 export type ActionState = {
@@ -303,6 +305,8 @@ export type PlanRequestActionState = {
   success: boolean
   error?: string
   message?: string
+  /** Lo que debe tras activar el plan, para pedirle el comprobante. */
+  pendingPayments?: ReceiptLineDto[]
 }
 
 /** La alumna solicita un plan o renueva el que terminó, a cuenta. */
@@ -321,7 +325,8 @@ export async function requestPlanAction(
   }
 
   const couponCode = formData.get("couponCode")
-  const result = await requestPlan(getDb(), {
+  const db = getDb()
+  const result = await requestPlan(db, {
     userId: session.user.id,
     planId: planId.trim(),
     renewal: formData.get("renewal") === "true",
@@ -334,7 +339,11 @@ export async function requestPlanAction(
   revalidatePath("/dashboard/pagos")
   revalidatePath("/dashboard/usuarios")
   revalidatePath("/agendar")
-  return { success: true, message: result.message }
+  return {
+    success: true,
+    message: result.message,
+    pendingPayments: await loadReceiptLineDtos(db, session.user.id).catch(() => []),
+  }
 }
 
 /** Precio con cupón antes de solicitar o renovar el plan. */

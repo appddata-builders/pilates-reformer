@@ -139,7 +139,9 @@ export default async function AlumnoDetailPage(props: { params: Promise<{ id: st
       <PageHeader
         title={alumno.name}
         description={
-          birthLabel !== "—" ? `${alumno.email} · Cumpleaños: ${birthLabel}` : alumno.email
+          [alumno.email ?? "Sin cuenta", birthLabel !== "—" ? `Cumpleaños: ${birthLabel}` : null]
+            .filter(Boolean)
+            .join(" · ")
         }
       >
         <div className="flex flex-wrap items-center gap-2">
@@ -164,7 +166,7 @@ export default async function AlumnoDetailPage(props: { params: Promise<{ id: st
           <CardContent className="space-y-2 text-sm">
             <div className="flex justify-between gap-4">
               <span className="text-muted-foreground">Correo</span>
-              <span>{alumno.email}</span>
+              <span>{alumno.email ?? "—"}</span>
             </div>
             <div className="flex justify-between gap-4">
               <span className="text-muted-foreground">Rol</span>

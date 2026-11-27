@@ -8,6 +8,7 @@ export const routes = {
   cuenta: "/dashboard",
   usuarios: "/dashboard/usuarios",
   usuarioDetail: (id: string) => `/dashboard/usuarios/${id}`,
+  sinCuenta: "/dashboard/sin-cuenta",
   clases: "/dashboard/clases",
   reservas: "/dashboard/reservas",
   pagos: "/dashboard/pagos",

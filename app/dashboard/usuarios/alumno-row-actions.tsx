@@ -41,7 +41,9 @@ const initial: ActionState = { success: false }
 export type AlumnoRowData = {
   id: string
   name: string
-  email: string
+  email: string | null
+  /** Sin cuenta: no hay contraseña ni rol de coach, y el correo se puede capturar. */
+  hasAccount: boolean
   phone: string | null
   birthdate: string | null
   notes: string | null
@@ -132,16 +134,20 @@ export function AlumnoRowActions(props: { alumno: AlumnoRowData; planes: PlanOpt
             </Button>
           </form>
         )}
-        <ResetPasswordControl
-          userId={props.alumno.id}
-          userLabel={displayLabel}
-          resetAction={resetAlumnoPasswordAction}
-        />
-        <ChangeRoleControl
-          userId={props.alumno.id}
-          userLabel={displayLabel}
-          currentRole="alumno"
-        />
+        {props.alumno.hasAccount ? (
+          <>
+            <ResetPasswordControl
+              userId={props.alumno.id}
+              userLabel={displayLabel}
+              resetAction={resetAlumnoPasswordAction}
+            />
+            <ChangeRoleControl
+              userId={props.alumno.id}
+              userLabel={displayLabel}
+              currentRole="alumno"
+            />
+          </>
+        ) : null}
         <Button
           type="button"
           variant="ghost"
@@ -190,12 +196,14 @@ export function AlumnoRowActions(props: { alumno: AlumnoRowData; planes: PlanOpt
                 id={`edit-email-${props.alumno.id}`}
                 name="email"
                 type="email"
-                defaultValue={props.alumno.email}
-                readOnly
-                required
+                defaultValue={props.alumno.email ?? ""}
+                readOnly={props.alumno.hasAccount}
+                required={props.alumno.hasAccount}
               />
               <p className="text-xs text-muted-foreground">
-                Es su cuenta de acceso en Cognito; no se puede cambiar.
+                {props.alumno.hasAccount
+                  ? "Es su cuenta de acceso en Cognito; no se puede cambiar."
+                  : "Aún no tiene cuenta. Con su correo, al registrarse se queda con su plan y sus clases."}
               </p>
               {editState.fieldErrors?.email ? (
                 <p className="text-destructive text-sm">{editState.fieldErrors.email[0]}</p>
@@ -239,7 +247,7 @@ export function AlumnoRowActions(props: { alumno: AlumnoRowData; planes: PlanOpt
               showStartDate
               userId={props.alumno.id}
             />
-            <div className="space-y-2">
+            <div className="space-y-2" hidden={!props.alumno.hasAccount}>
               <Label htmlFor={`edit-role-${props.alumno.id}`}>Rol</Label>
               <select
                 id={`edit-role-${props.alumno.id}`}
@@ -287,10 +295,12 @@ export function AlumnoRowActions(props: { alumno: AlumnoRowData; planes: PlanOpt
           <AlertDialogHeader>
             <AlertDialogTitle>¿Borrar este usuario?</AlertDialogTitle>
             <AlertDialogDescription>
-              Se eliminará el registro de {displayLabel} ({props.alumno.email}), incluyendo
-              reservas, pagos y planes asociados. Esta acción no se puede deshacer. Su
-              cuenta de Cognito se queda: para reusar ese correo hay que borrarla en la
-              consola de Cognito. Para sólo quitarle el acceso, inhabilítala.
+              Se eliminará el registro de {displayLabel}
+              {props.alumno.email != null ? ` (${props.alumno.email})` : ""}, incluyendo
+              reservas, pagos y planes asociados. Esta acción no se puede deshacer.
+              {props.alumno.hasAccount
+                ? " Su cuenta de Cognito se queda: para reusar ese correo hay que borrarla en la consola de Cognito. Para sólo quitarle el acceso, inhabilítala."
+                : ""}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteState.error ? (

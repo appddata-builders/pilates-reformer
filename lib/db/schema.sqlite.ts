@@ -20,7 +20,8 @@ export const hydrate = sqliteTable(
 export const user = sqliteTable("user", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
-  email: text("email").notNull().unique(),
+  // NULL en una alumn@ sin cuenta que el estudio dio de alta sin correo.
+  email: text("email").unique(),
   emailVerified: integer("email_verified", { mode: "boolean" }).notNull().default(false),
   image: text("image"),
   role: text("role").notNull().default("alumno"),
@@ -30,8 +31,10 @@ export const user = sqliteTable("user", {
   enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
   // `sub` del usuario en Cognito, donde viven las contraseñas. Se guarda al
   // dar de alta la cuenta (lib/user-accounts.ts) y la sesión se busca por él,
-  // como `usuario.cognitoid` en refautomex. No hay usuario sin cuenta de Cognito.
-  cognitoId: text("cognito_id").notNull().unique(),
+  // como `usuario.cognitoid` en refautomex. NULL = alumn@ sin cuenta que el
+  // estudio dio de alta para apartarle clases (lib/guest-alumnos.ts): no puede
+  // entrar hasta que se registre con su correo o el staff la vincule.
+  cognitoId: text("cognito_id").unique(),
   // Los ID tokens emitidos antes de esta fecha ya no abren sesión: así se
   // "cierran todas las sesiones" al inhabilitar o cambiar la contraseña.
   sessionsRevokedAt: integer("sessions_revoked_at", { mode: "timestamp_ms" }),

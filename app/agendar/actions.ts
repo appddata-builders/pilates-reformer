@@ -18,12 +18,12 @@ import {
   checkSlotCapacityForBooking,
 } from "@/lib/booking-service"
 import {
-  chargeIndividualClass,
-  consumeTrialClass,
   getIndividualClassPlan,
   hasUsedTrialClass,
-  notifyStaffChargeNotRegistered,
+  settleUncoveredBooking,
 } from "@/lib/class-charge"
+import { loadReceiptLineDtos } from "@/lib/pending-payments"
+import type { ReceiptLineDto } from "@/lib/payment-instructions"
 import { startOfStudioWeek, validateBookingAgeForSlot } from "@/lib/booking-rules"
 import {
   classEndFromBooking,
@@ -65,6 +65,8 @@ export type PublicBookingState = {
   trialRedeemed?: boolean
   /** El lugar quedó apartado pero no se pudo calcular el adeudo. */
   chargeFailed?: boolean
+  /** Todo lo que la alumna debe tras reservar, para pedirle el comprobante. */
+  pendingPayments?: ReceiptLineDto[]
 }
 
 export type AgendarData = {
@@ -479,61 +481,16 @@ export async function createPublicBookingAction(
   }
 
   // Sin plan que la cubra: o redime su clase muestra, o queda como adeudo.
-  let pendingAmount: number | undefined
-  let trialRedeemed = false
-  let chargeFailed = false
-  if (!result.coveredByPlan) {
-    const [slot] = await db
-      .select({
-        className: schema.scheduleSlot.className,
-        startTime: schema.scheduleSlot.startTime,
-      })
-      .from(schema.scheduleSlot)
-      .where(eq(schema.scheduleSlot.id, parsed.data.scheduleSlotId))
-      .limit(1)
-
-    const className = slot?.className ?? "Clase"
-    const wantsTrial = !acceptIndividualClass && parsed.data.useTrialClass === "true"
-    const trial = wantsTrial
-      ? await consumeTrialClass(db, {
-          userId: alumna.id,
-          userName: result.userName,
-          className,
-          bookingDate,
-          bookingId: result.bookingId,
-        })
-      : null
-
-    if (trial?.ok === true) {
-      trialRedeemed = true
-    } else {
-      if (trial != null) {
-        console.warn("[agendar] Clase muestra no aplicada, se cobra:", trial.error)
-      }
-      const charge = await chargeIndividualClass(db, {
+  const outcome = result.coveredByPlan
+    ? { trialRedeemed: false, chargeFailed: false, pendingAmount: undefined }
+    : await settleUncoveredBooking(db, {
         userId: alumna.id,
         userName: result.userName,
-        className,
-        bookingDate,
-        startTime: slot?.startTime ?? "",
         bookingId: result.bookingId,
+        scheduleSlotId: parsed.data.scheduleSlotId,
+        bookingDate,
+        useTrialClass: !acceptIndividualClass && parsed.data.useTrialClass === "true",
       })
-      if (charge.ok) {
-        pendingAmount = charge.amount
-      } else {
-        // Sin plan individual configurado no hay precio que cobrar: el lugar
-        // queda apartado, pero el estudio tiene que enterarse o la clase se va
-        // gratis sin que nadie lo note.
-        console.error("[agendar] No se pudo registrar el adeudo:", charge.error)
-        chargeFailed = true
-        await notifyStaffChargeNotRegistered(db, {
-          userName: result.userName,
-          className,
-          bookingDate,
-        })
-      }
-    }
-  }
 
   revalidatePath("/dashboard/reservas")
   revalidatePath("/dashboard/pagos")
@@ -542,9 +499,18 @@ export async function createPublicBookingAction(
     success: true,
     message: `${result.userName}, tu clase quedó confirmada.`,
     bookedDate: parsed.data.bookingDate,
-    pendingAmount,
-    trialRedeemed,
-    chargeFailed,
+    pendingAmount: outcome.pendingAmount,
+    trialRedeemed: outcome.trialRedeemed,
+    chargeFailed: outcome.chargeFailed,
+    // Todo lo que debe, no sólo esta clase: si acaba de contratar un plan desde
+    // el modal, ese cobro también espera su comprobante.
+    // La reserva ya quedó: si esta lectura falla, se pide el comprobante sólo
+    // de esta clase en vez de responder con error.
+    pendingPayments: await loadReceiptLineDtos(db, alumna.id).catch(() =>
+      outcome.pendingAmount != null
+        ? [{ concept: "Clase individual", amount: outcome.pendingAmount, planStartDate: null }]
+        : [],
+    ),
   }
 }
 

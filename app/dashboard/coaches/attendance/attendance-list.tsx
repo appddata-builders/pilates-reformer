@@ -19,7 +19,8 @@ export type AttendanceSlotGroup = {
     bookingId: string
     studentId: string
     studentName: string
-    studentEmail: string
+    /** null en una alumn@ sin cuenta. */
+    studentEmail: string | null
     attended: boolean | null
   }[]
 }
@@ -178,7 +179,7 @@ export function AttendanceList(props: {
           ? slot.bookings
           : slot.bookings.filter(
               (b) =>
-                normalize(b.studentEmail).includes(q) || normalize(b.studentName).includes(q),
+                normalize(b.studentEmail ?? "").includes(q) || normalize(b.studentName).includes(q),
             ),
     }))
     .filter((slot) => slot.bookings.length > 0)
@@ -237,7 +238,7 @@ export function AttendanceList(props: {
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0">
                       <p className="text-sm font-medium">{candidate.name}</p>
-                      <p className="break-all text-xs text-muted-foreground">{candidate.email}</p>
+                      <p className="break-all text-xs text-muted-foreground">{candidate.email ?? "Sin cuenta"}</p>
                       <p className="text-xs text-muted-foreground">{candidate.planLabel}</p>
                     </div>
                     {openCandidateId !== candidate.id ? (
@@ -300,7 +301,7 @@ export function AttendanceList(props: {
                 >
                   <div className="min-w-0">
                     <p className="text-sm font-medium">{b.studentName}</p>
-                    <p className="break-all text-xs text-muted-foreground">{b.studentEmail}</p>
+                    <p className="break-all text-xs text-muted-foreground">{b.studentEmail ?? "Sin cuenta"}</p>
                   </div>
                   <AttendanceControls
                     bookingId={b.bookingId}

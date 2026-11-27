@@ -16,8 +16,10 @@
 -- coaches). Planes, horarios, reformers, cupones y configuración se quedan.
 -- Después se crea la cuenta root con scripts/cognito-user.ts.
 --
--- Idempotente: corrido de nuevo no borra nada, porque ya no puede haber
--- usuarios sin cognito_id.
+-- Idempotente: corrido de nuevo no borra nada. Desde el 25 SÍ puede haber
+-- usuarios sin cognito_id (alumn@s sin cuenta que dio de alta el estudio), así
+-- que el borrado sólo corre la primera vez, mientras no exista el índice único
+-- de cognito_id, y el NOT NULL ya no se vuelve a poner.
 -- ---------------------------------------------------------------------------
 
 BEGIN;
@@ -28,7 +30,9 @@ ALTER TABLE "user" ADD COLUMN IF NOT EXISTS "cognito_id" text;
 ALTER TABLE "user" ADD COLUMN IF NOT EXISTS "sessions_revoked_at" timestamp (3);
 
 CREATE TEMP TABLE pre_cognito_user ON COMMIT DROP AS
-  SELECT id FROM "user" WHERE cognito_id IS NULL;
+  SELECT id FROM "user"
+   WHERE cognito_id IS NULL
+     AND NOT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = 'user_cognito_id_unique');
 
 -- Explícito y en orden, sin depender de que las FK tengan ON DELETE CASCADE.
 DELETE FROM "payment"      WHERE user_id IN (SELECT id FROM pre_cognito_user);
@@ -49,7 +53,13 @@ DELETE FROM "user" WHERE id IN (SELECT id FROM pre_cognito_user);
 ALTER TABLE "user" DROP COLUMN IF EXISTS "display_id";
 ALTER TABLE "user" DROP COLUMN IF EXISTS "id_prefix";
 
-ALTER TABLE "user" ALTER COLUMN "cognito_id" SET NOT NULL;
+-- Sólo la primera vez: después del 25 la columna admite NULL a propósito.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = 'user_cognito_id_unique') THEN
+    ALTER TABLE "user" ALTER COLUMN "cognito_id" SET NOT NULL;
+  END IF;
+END $$;
 
 CREATE UNIQUE INDEX IF NOT EXISTS "user_cognito_id_unique"
     ON "user" USING btree ("cognito_id");

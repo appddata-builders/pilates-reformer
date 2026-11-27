@@ -18,6 +18,8 @@ export type SignInResult =
   | { ok: false; error: string; needsConfirmation?: boolean }
 
 const INVALID_CREDENTIALS_MSG = "Correo o contraseña incorrectos"
+const NO_ACCOUNT_YET_MSG =
+  "Todavía no tienes cuenta. Regístrate con este correo: lo que el estudio te apartó pasará a tu cuenta."
 
 const COGNITO_FAILURE_MSG: Record<CognitoSignInFailure, string> = {
   credentials: INVALID_CREDENTIALS_MSG,
@@ -44,13 +46,17 @@ export async function signInWithEmail(emailRaw: string, password: string): Promi
   }
 
   const [user] = await getDb()
-    .select({ id: schema.user.id, enabled: schema.user.enabled })
+    .select({ id: schema.user.id, enabled: schema.user.enabled, cognitoId: schema.user.cognitoId })
     .from(schema.user)
     .where(eq(schema.user.email, email))
     .limit(1)
 
   if (user == null) {
     return { ok: false, error: INVALID_CREDENTIALS_MSG }
+  }
+  // El estudio la dio de alta para apartarle clases, pero aún no se registra.
+  if (user.cognitoId == null) {
+    return { ok: false, error: NO_ACCOUNT_YET_MSG }
   }
   if (user.enabled === false) {
     return { ok: false, error: ACCOUNT_DISABLED_MESSAGE }
@@ -118,12 +124,12 @@ export async function confirmAccountAndSignIn(
 export async function resendAccountCode(emailRaw: string): Promise<{ message: string }> {
   const email = normalizeEmail(emailRaw)
   const [user] = await getDb()
-    .select({ enabled: schema.user.enabled })
+    .select({ enabled: schema.user.enabled, cognitoId: schema.user.cognitoId })
     .from(schema.user)
     .where(eq(schema.user.email, email))
     .limit(1)
 
-  if (user != null && user.enabled !== false) {
+  if (user != null && user.enabled !== false && user.cognitoId != null) {
     await resendCognitoConfirmation(email)
   }
   return { message: "Si la cuenta existe y falta confirmarla, te reenviamos el código." }

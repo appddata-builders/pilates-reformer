@@ -1,6 +1,7 @@
 export const pathSegmentLabels: Record<string, string> = {
   dashboard: "Dashboard",
   usuarios: "Usuarios",
+  "sin-cuenta": "Sin cuenta",
   clases: "Clases",
   reservas: "Reservas",
   pagos: "Pagos",

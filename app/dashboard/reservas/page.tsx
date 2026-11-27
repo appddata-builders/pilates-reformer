@@ -25,6 +25,7 @@ import { dateRangeForDay, formatBookingDateEs, localTodayStr, toLocalDateStr } f
 import Link from "next/link"
 import { ReservaCard } from "./reserva-card"
 import { PendingPaymentsPanel, type PendingPaymentRow } from "./pending-payments-panel"
+import { loadPendingPaymentLines } from "@/lib/pending-payments"
 import { PlanVigenteCard, type PlanVigenteRow } from "./plan-vigente-card"
 import { PlanOffers } from "./plan-offers"
 import { getPlanRequestState } from "@/lib/plan-requests"
@@ -136,45 +137,10 @@ export default async function ReservasPage({ searchParams }: { searchParams: Sea
     }
   }
 
-  let pendingPayments: PendingPaymentRow[] = []
-  if (isAlumno && userId != null) {
-    const rows = await db
-      .select({
-        id: schema.payment.id,
-        amount: schema.payment.amount,
-        concept: schema.payment.concept,
-        createdAt: schema.payment.createdAt,
-        planStartDate: schema.subscription.startDate,
-      })
-      .from(schema.payment)
-      .leftJoin(schema.subscription, eq(schema.payment.subscriptionId, schema.subscription.id))
-      .where(
-        and(
-          eq(schema.payment.userId, userId),
-          eq(schema.payment.status, "pending"),
-          eq(schema.payment.isNegative, false),
-        ),
-      )
-      .orderBy(asc(schema.payment.createdAt))
+  const pendingPayments: PendingPaymentRow[] =
+    isAlumno && userId != null ? await loadPendingPaymentLines(db, userId) : []
 
-    pendingPayments = rows.map((row) => ({
-      id: row.id,
-      amount: row.amount,
-      concept: row.concept,
-      createdAt:
-        row.createdAt instanceof Date
-          ? row.createdAt
-          : new Date(row.createdAt as unknown as number),
-      planStartDate:
-        row.planStartDate == null
-          ? null
-          : row.planStartDate instanceof Date
-            ? row.planStartDate
-            : new Date(row.planStartDate as unknown as number),
-    }))
-  }
-
-  let alumnas: { id: string; name: string; email: string }[] = []
+  let alumnas: { id: string; name: string; email: string | null }[] = []
   if (isAdminRoot) {
     alumnas = await db
       .select({
@@ -353,7 +319,7 @@ export default async function ReservasPage({ searchParams }: { searchParams: Sea
               <option value="">Todas las alumnas</option>
               {alumnas.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.name} ({a.email})
+                  {a.name} ({a.email ?? "sin cuenta"})
                 </option>
               ))}
             </select>
@@ -402,7 +368,7 @@ export default async function ReservasPage({ searchParams }: { searchParams: Sea
                     />
                     {r.status === "confirmed" && (isAdminRoot || isCoach) ? (
                       <div className="space-y-2 border rounded-md p-3 mt-2">
-                        <p className="text-xs text-muted-foreground">{r.userEmail}</p>
+                        <p className="text-xs text-muted-foreground">{r.userEmail ?? "Sin cuenta"}</p>
                         <AttendanceControls bookingId={r.id} attended={r.attended} catalog={attendanceCatalog} />
                       </div>
                     ) : null}

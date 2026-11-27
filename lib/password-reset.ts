@@ -36,14 +36,18 @@ async function resolveResetUser(emailRaw: string) {
       name: schema.user.name,
       email: schema.user.email,
       enabled: schema.user.enabled,
+      cognitoId: schema.user.cognitoId,
     })
     .from(schema.user)
     .where(eq(schema.user.email, email))
     .limit(1)
 
-  // Una cuenta inhabilitada no debe poder recuperarse sola.
-  if (row == null || row.enabled === false) return null
-  return row
+  // Una cuenta inhabilitada no debe poder recuperarse sola, y una alumn@ sin
+  // cuenta no tiene contraseña que recuperar: primero se registra.
+  if (row == null || row.enabled === false || row.cognitoId == null || row.email == null) {
+    return null
+  }
+  return { ...row, email: row.email }
 }
 
 /** Pide a Cognito el código. No revela si la cuenta existe. */

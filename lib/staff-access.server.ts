@@ -13,6 +13,7 @@ export type StaffModule =
   | "cupones"
   | "calendario"
   | "configuracion"
+  | "sin-cuenta"
 
 const loadPermissionsOnce = cache(loadNavPermissions)
 

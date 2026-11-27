@@ -38,7 +38,8 @@ const createAlumnoSchema = z.object({
 const updateAlumnoSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(2, "Nombre demasiado corto"),
-  email: z.string().email("Correo inválido"),
+  // Obligatorio con cuenta; una alumn@ sin cuenta puede no tenerlo todavía.
+  email: z.string().trim().email("Correo inválido").or(z.literal("")),
   phone: z.string().optional(),
   birthdate: z.string().optional(),
   notes: z.string().optional(),
@@ -239,6 +240,7 @@ export async function updateAlumnoAction(
       email: schema.user.email,
       role: schema.user.role,
       enabled: schema.user.enabled,
+      cognitoId: schema.user.cognitoId,
     })
     .from(schema.user)
     .where(eq(schema.user.id, parsed.data.id))
@@ -253,10 +255,27 @@ export async function updateAlumnoAction(
     return { success: false, error: "No puedes cambiar tu propio rol" }
   }
 
+  const hasAccount = existing.cognitoId != null
+  if (!hasAccount && roleNext === "coach") {
+    return { success: false, error: "Para hacerla coach primero necesita su cuenta." }
+  }
+
   // El correo es la cuenta de acceso en Cognito, y sin APIs de admin sólo la
-  // dueña puede cambiarlo.
-  if (normalizeEmail(parsed.data.email) !== existing.email) {
+  // dueña puede cambiarlo. Sin cuenta todavía no hay nada atado al correo: se
+  // captura o se corrige, y con él se liga su registro cuando cree la cuenta.
+  const emailNext = normalizeEmail(parsed.data.email)
+  if (hasAccount && emailNext !== existing.email) {
     return { success: false, error: EMAIL_LOCKED_MSG }
+  }
+  if (!hasAccount && emailNext !== "" && emailNext !== existing.email) {
+    const [owner] = await db
+      .select({ id: schema.user.id })
+      .from(schema.user)
+      .where(eq(schema.user.email, emailNext))
+      .limit(1)
+    if (owner != null) {
+      return { success: false, fieldErrors: { email: ["Ese correo ya es de otra persona"] } }
+    }
   }
 
   try {
@@ -267,6 +286,7 @@ export async function updateAlumnoAction(
         phone: parsed.data.phone?.trim() ? parsed.data.phone.trim() : null,
         birthdate: birthdateIso,
         notes: parsed.data.notes?.trim() ? parsed.data.notes.trim() : null,
+        ...(hasAccount ? {} : { email: emailNext === "" ? null : emailNext }),
         ...(enabledNext !== undefined ? { enabled: enabledNext } : {}),
       })
       .where(eq(schema.user.id, parsed.data.id))

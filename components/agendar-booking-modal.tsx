@@ -39,6 +39,8 @@ import {
   type SuggestedPlan,
 } from "@/app/agendar/actions"
 import { requestPlanAction } from "@/app/dashboard/planes/actions"
+import { PaymentReceiptInstructions } from "@/components/features/site/payment-receipt-instructions"
+import { receiptLinesFromDto, type ReceiptLineDto } from "@/lib/payment-instructions"
 import { routes } from "@/lib/routes"
 import { useTranslation } from "@/lib/text/text-provider"
 
@@ -68,7 +70,7 @@ function PlanSuggestions(props: {
   plans: SuggestedPlan[]
   loggedIn: boolean
   className?: string
-  onSubscribed: (message: string) => void
+  onSubscribed: (message: string, pendingPayments: ReceiptLineDto[]) => void
 }) {
   const { t } = useTranslation()
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -88,7 +90,7 @@ function PlanSuggestions(props: {
         setError(res.error ?? "No se pudo activar el plan. Intenta de nuevo.")
         return
       }
-      props.onSubscribed(res.message ?? "")
+      props.onSubscribed(res.message ?? "", res.pendingPayments ?? [])
     } catch {
       setError("No se pudo activar el plan. Intenta de nuevo.")
     } finally {
@@ -131,7 +133,7 @@ function PlanSuggestions(props: {
       {selected != null ? (
         <p className="text-xs">
           {props.loggedIn
-            ? `Queda activo hoy y puedes reservar de inmediato. Se genera un pago pendiente de ${formatMxn(selected.priceMxn)} que pagas en el estudio.`
+            ? `Queda activo hoy y puedes reservar de inmediato. Se genera un pago pendiente de ${formatMxn(selected.priceMxn)}: lo pagas en el estudio o por transferencia y mandas tu comprobante por WhatsApp.`
             : "Crea tu cuenta y, al entrar, suscríbete a este plan desde aquí."}
         </p>
       ) : null}
@@ -232,6 +234,7 @@ function AgendarBookingForm(props: {
   const [sameDayAcceptedFor, setSameDayAcceptedFor] = useState<string | null>(null)
   const [suggestedPlans, setSuggestedPlans] = useState<SuggestedPlan[]>([])
   const [subscribedMessage, setSubscribedMessage] = useState<string | null>(null)
+  const [subscribedReceipt, setSubscribedReceipt] = useState<ReceiptLineDto[]>([])
   const [planBlockedMessage, setPlanBlockedMessage] = useState<string | null>(null)
   // Cupo real de la fecha elegida; se recarga al cambiarla y tras reservar.
   const [dayBooked, setDayBooked] = useState<Record<string, number> | null>(null)
@@ -263,6 +266,11 @@ function AgendarBookingForm(props: {
     confirmedBooking != null &&
     confirmedBooking.date === bookingDate &&
     confirmedBooking.slotId === scheduleSlotId
+
+  // Lo que debe tras reservar: la clase suelta y, si contrató un plan desde
+  // aquí, también ese cobro. Ambos esperan su comprobante.
+  const receiptLines = receiptLinesFromDto(state.pendingPayments)
+  const receiptTotal = receiptLines.reduce((sum, line) => sum + line.amount, 0)
 
   useEffect(() => {
     if (bookingDate === "") {
@@ -529,9 +537,16 @@ function AgendarBookingForm(props: {
           )}
         </div>
         {subscribedMessage != null && !isCurrentBookingConfirmed ? (
-          <p className="rounded-inner border border-green-base/30 bg-green-base/5 px-4 py-3 text-sm text-green-800">
-            {subscribedMessage}
-          </p>
+          <div className="space-y-2 rounded-inner border border-green-base/30 bg-green-base/5 px-4 py-3 text-sm text-green-800">
+            <p>{subscribedMessage}</p>
+            {subscribedReceipt.length > 0 ? (
+              <PaymentReceiptInstructions
+                userName={sessionUser?.name ?? ""}
+                lines={receiptLinesFromDto(subscribedReceipt)}
+                className="border-t border-green-base/20 pt-2 text-xs text-black/70"
+              />
+            ) : null}
+          </div>
         ) : null}
         {isCurrentBookingConfirmed ? (
           <div className="space-y-2">
@@ -554,11 +569,36 @@ function AgendarBookingForm(props: {
                   configurado.
                 </p>
               </div>
-            ) : state.pendingAmount != null ? (
-              <div className="rounded-inner border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-                <p>
-                  {t("agendar.booking.modal.text011")}{" "}
-                  <span className="font-semibold">{formatMxn(state.pendingAmount)}</span>{t("agendar.booking.modal.text012")}</p>
+            ) : null}
+            {receiptLines.length > 0 ? (
+              <div className="space-y-2 rounded-inner border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+                {state.pendingAmount != null ? (
+                  <p>
+                    {t("agendar.booking.modal.text011")}{" "}
+                    <span className="font-semibold">{formatMxn(state.pendingAmount)}</span>
+                    {receiptTotal > state.pendingAmount ? (
+                      <>
+                        {" "}de esta clase; en total debes{" "}
+                        <span className="font-semibold">{formatMxn(receiptTotal)}</span>
+                      </>
+                    ) : null}
+                    .
+                  </p>
+                ) : (
+                  <p>
+                    Tienes{" "}
+                    <span className="font-semibold">{formatMxn(receiptTotal)}</span>{" "}
+                    pendientes de pago.
+                  </p>
+                )}
+                <p className="font-medium">
+                  Para que el estudio registre tu pago, mándale tu comprobante por WhatsApp.
+                </p>
+                <PaymentReceiptInstructions
+                  userName={confirmedBooking?.userName ?? sessionUser?.name ?? ""}
+                  lines={receiptLines}
+                  className="text-xs text-amber-950/80"
+                />
               </div>
             ) : null}
           </div>
@@ -683,8 +723,9 @@ function AgendarBookingForm(props: {
                 plans={suggestedPlans}
                 loggedIn
                 className="border-t border-amber-200 pt-3"
-                onSubscribed={(message) => {
+                onSubscribed={(message, pendingPayments) => {
                   setSubscribedMessage(message)
+                  setSubscribedReceipt(pendingPayments)
                   // Vuelve a revisar: ahora el plan nuevo cubre la clase.
                   setEligibilityRefresh((value) => value + 1)
                 }}

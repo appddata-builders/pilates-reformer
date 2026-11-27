@@ -24,7 +24,10 @@ import type { PlanOption } from "./plan-picker-fields"
 export type UsuarioTableRow = {
   id: string
   name: string
-  email: string
+  /** null en una alumn@ sin cuenta que se dio de alta sin correo. */
+  email: string | null
+  /** false: el estudio la dio de alta en «Sin cuenta» y aún no se registra. */
+  hasAccount: boolean
   phone: string | null
   notes: string | null
   birthdate: string | null
@@ -55,7 +58,7 @@ function subscriptionColumnBadge(hasSubscription: boolean, userEnabled: boolean)
 
 function rowMatchesSearch(row: UsuarioTableRow, query: string) {
   const name = row.name.toLowerCase()
-  const email = row.email.toLowerCase()
+  const email = (row.email ?? "").toLowerCase()
   const plan = (row.planName ?? "").toLowerCase()
   const phone = (row.phone ?? "").toLowerCase()
   return (
@@ -157,9 +160,14 @@ export function UsuariosTable(props: {
                     {row.name}
                   </Link>
                 </TableCell>
-                <TableCell className="text-muted-foreground">{row.email}</TableCell>
+                <TableCell className="text-muted-foreground">{row.email ?? "—"}</TableCell>
                 <TableCell>
-                  <Badge variant="outline">{ALUMNO_ROLE_LABEL}</Badge>
+                  <div className="flex flex-wrap gap-1">
+                    <Badge variant="outline">{ALUMNO_ROLE_LABEL}</Badge>
+                    {row.hasAccount ? null : (
+                      <Badge className="bg-amber-100 text-amber-800 border-amber-200">Sin cuenta</Badge>
+                    )}
+                  </div>
                 </TableCell>
                 <TableCell>{row.planName ?? "—"}</TableCell>
                 <TableCell>
@@ -192,6 +200,7 @@ export function UsuariosTable(props: {
                         id: row.id,
                         name: row.name,
                         email: row.email,
+                        hasAccount: row.hasAccount,
                         phone: row.phone,
                         notes: row.notes,
                         birthdate: row.birthdate,

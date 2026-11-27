@@ -23,13 +23,20 @@ const SEND_FAILURE_MSG = {
 export async function sendStudioPasswordReset(userId: string): Promise<string> {
   const db = getDb()
   const [userRow] = await db
-    .select({ name: schema.user.name, email: schema.user.email })
+    .select({
+      name: schema.user.name,
+      email: schema.user.email,
+      cognitoId: schema.user.cognitoId,
+    })
     .from(schema.user)
     .where(eq(schema.user.id, userId))
     .limit(1)
 
   if (userRow == null) {
     throw new Error("Usuario no encontrado")
+  }
+  if (userRow.cognitoId == null || userRow.email == null) {
+    throw new Error("Esta persona aún no tiene cuenta: no hay contraseña que restablecer.")
   }
 
   const result = await sendPasswordResetCode(userRow.email)

@@ -5,6 +5,7 @@ import { Label } from "@/components/shared/ui/label"
 import { Input } from "@/components/shared/ui/input"
 import { CouponField } from "@/components/features/admin/coupon-field"
 import { formatPlanPickerLabel } from "@/lib/site/plans"
+import type { CouponPreview } from "@/lib/coupons"
 import { previewPlanCouponAction } from "./actions"
 
 export type PlanOption = {
@@ -30,7 +31,12 @@ export function PlanPickerFields(props: {
   defaultStartDate?: string
   /** Cuenta que se edita: el cupón se usa una vez por usuario. */
   userId?: string
+  /** Otro módulo con su propio permiso revisa el cupón con su acción. */
+  previewCoupon?: (code: string, planId: string, userId: string | null) => Promise<CouponPreview>
+  /** Sin «Sin plan»: el formulario existe para asignar uno. */
+  requirePlan?: boolean
 }) {
+  const preview = props.previewCoupon ?? previewPlanCouponAction
   const planDefault = props.defaultPlanId ?? ""
   const [planId, setPlanId] = useState(planDefault)
   const billingDefault = props.defaultBillingCycle ?? "mensual"
@@ -46,9 +52,12 @@ export function PlanPickerFields(props: {
           name="planId"
           defaultValue={planDefault}
           onChange={(e) => setPlanId(e.target.value)}
+          required={props.requirePlan}
           className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
         >
-          <option value="">Sin plan</option>
+          <option value="" disabled={props.requirePlan}>
+            {props.requirePlan ? "Elige un plan" : "Sin plan"}
+          </option>
           {props.planes.map((p) => (
             <option key={p.id} value={p.id}>
               {formatPlanPickerLabel(p)}
@@ -85,7 +94,7 @@ export function PlanPickerFields(props: {
       <CouponField
         id={`${props.idPrefix}-couponCode`}
         planId={planId}
-        preview={(code, selected) => previewPlanCouponAction(code, selected, props.userId ?? null)}
+        preview={(code, selected) => preview(code, selected, props.userId ?? null)}
       />
     </>
   )

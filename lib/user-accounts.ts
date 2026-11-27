@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto"
-import { eq } from "drizzle-orm"
+import { and, eq, isNull } from "drizzle-orm"
 import type { AnyDb } from "@/lib/db"
 import * as schema from "@/lib/db/schema"
 import { EmailTakenError, signUpCognitoUser } from "@/lib/cognito"
@@ -7,7 +7,7 @@ import { EmailTakenError, signUpCognitoUser } from "@/lib/cognito"
 const ID_ALPHABET = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
 // Mismo formato que los ids que generaba better-auth: 32 alfanuméricos.
-function generateUserId(): string {
+export function generateUserId(): string {
   return Array.from(randomBytes(32), (b) => ID_ALPHABET[b % ID_ALPHABET.length]).join("")
 }
 
@@ -30,24 +30,56 @@ export type NewUserAccount = {
  * Cognito manda un código al correo y la persona lo escribe la primera vez que
  * entra (app/login).
  *
- * Lanza EmailTakenError si el correo ya es de alguien (en la base o en
- * Cognito) y CognitoPasswordError si la contraseña no pasa la política del
+ * Si el correo es de una alumn@ que el estudio dio de alta sin cuenta
+ * (lib/guest-alumnos.ts), la cuenta se queda con ESA fila: su plan, reservas y
+ * pagos ya cuelgan de ella y no hay nada que mover. `claimedGuest` lo avisa.
+ * Iniciar sesión sigue pidiendo el código que Cognito manda al correo, así que
+ * sólo quien lo recibe se queda con lo apartado.
+ *
+ * Lanza EmailTakenError si el correo ya es de alguien con cuenta (en la base o
+ * en Cognito) y CognitoPasswordError si la contraseña no pasa la política del
  * user pool.
  */
 export async function createUserAccount(
   db: AnyDb,
   input: NewUserAccount,
-): Promise<{ id: string }> {
+): Promise<{ id: string; claimedGuest: boolean }> {
   const email = normalizeEmail(input.email)
 
   const [taken] = await db
-    .select({ id: schema.user.id })
+    .select({ id: schema.user.id, cognitoId: schema.user.cognitoId, role: schema.user.role })
     .from(schema.user)
     .where(eq(schema.user.email, email))
     .limit(1)
-  if (taken != null) throw new EmailTakenError()
+
+  const guest =
+    taken != null && taken.cognitoId == null && taken.role === "alumno" && input.role === "alumno"
+      ? taken
+      : null
+  if (taken != null && guest == null) throw new EmailTakenError()
 
   const { sub } = await signUpCognitoUser({ email, password: input.password })
+
+  if (guest != null) {
+    // Lo que escribe la persona al registrarse manda sobre lo que capturó el
+    // estudio; lo que no escribe se queda como estaba.
+    const claimed = await db
+      .update(schema.user)
+      .set({
+        cognitoId: sub,
+        name: input.name.trim(),
+        ...(input.phone != null && input.phone.trim() !== "" ? { phone: input.phone.trim() } : {}),
+        ...(input.birthdate != null && input.birthdate !== "" ? { birthdate: input.birthdate } : {}),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(schema.user.id, guest.id), isNull(schema.user.cognitoId)))
+      .returning({ id: schema.user.id })
+    if (claimed.length === 0) {
+      console.error(`[alta] La cuenta de Cognito de ${email} quedó sin fila: otra alta ligó primero a esa alumn@.`)
+      throw new EmailTakenError()
+    }
+    return { id: guest.id, claimedGuest: true }
+  }
 
   const id = generateUserId()
   try {
@@ -67,5 +99,5 @@ export async function createUserAccount(
     console.error(`[alta] La cuenta de Cognito de ${email} quedó sin fila en la base:`, e)
     throw e
   }
-  return { id }
+  return { id, claimedGuest: false }
 }

@@ -11,7 +11,8 @@ export type SlotRosterStudent = {
   bookingId: string
   name: string
   phone: string | null
-  email: string
+  /** null en una alumn@ sin cuenta. */
+  email: string | null
   attended: boolean | null
 }
 

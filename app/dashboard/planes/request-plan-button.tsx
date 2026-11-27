@@ -13,6 +13,9 @@ import {
 } from "@/components/shared/ui/alert-dialog"
 import { CouponField } from "@/components/features/admin/coupon-field"
 import { previewMyPlanCouponAction, requestPlanAction, type PlanRequestActionState } from "./actions"
+import { PaymentReceiptInstructions } from "@/components/features/site/payment-receipt-instructions"
+import { receiptLinesFromDto } from "@/lib/payment-instructions"
+import { authClient } from "@/lib/auth-client"
 
 const initial: PlanRequestActionState = { success: false }
 
@@ -33,6 +36,7 @@ export function RequestPlanButton(props: {
   disabled?: boolean
   variant?: "default" | "outline"
 }) {
+  const { data: session } = authClient.useSession()
   const [open, setOpen] = useState(false)
   const [state, formAction, pending] = useActionState(requestPlanAction, initial)
   const verb = props.renewal ? "Renovar" : "Solicitar"
@@ -55,6 +59,13 @@ export function RequestPlanButton(props: {
       {state.success && state.message ? (
         <p className="mt-2 text-xs text-green-700">{state.message}</p>
       ) : null}
+      {state.success && (state.pendingPayments?.length ?? 0) > 0 ? (
+        <PaymentReceiptInstructions
+          userName={session?.user.name ?? ""}
+          lines={receiptLinesFromDto(state.pendingPayments)}
+          className="mt-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950"
+        />
+      ) : null}
 
       <AlertDialog open={open} onOpenChange={setOpen}>
         <AlertDialogContent>
@@ -64,7 +75,8 @@ export function RequestPlanButton(props: {
             </AlertDialogTitle>
             <AlertDialogDescription>
               Queda activo hoy y puedes reservar de inmediato. Se genera un pago pendiente de{" "}
-              {formatMxn(props.priceMxn)} que pagas en el estudio.
+              {formatMxn(props.priceMxn)}: lo pagas en el estudio o por transferencia y mandas tu
+              comprobante por WhatsApp.
             </AlertDialogDescription>
           </AlertDialogHeader>
           {state.error ? <p className="px-6 text-sm text-destructive">{state.error}</p> : null}

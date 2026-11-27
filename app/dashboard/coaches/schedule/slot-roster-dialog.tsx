@@ -78,7 +78,7 @@ export function SlotRosterDialog(props: {
                     <p className="truncate font-mono text-xs text-muted-foreground">
                       {s.phone ?? "—"}
                     </p>
-                    <p className="truncate text-xs text-muted-foreground">{s.email}</p>
+                    <p className="truncate text-xs text-muted-foreground">{s.email ?? "Sin cuenta"}</p>
                     {/* Cualquier coach puede cubrir la clase: los botones van en
                         cualquier día que no haya pasado. */}
                     {props.readOnly ? null : (

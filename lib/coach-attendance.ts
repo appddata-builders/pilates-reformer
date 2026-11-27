@@ -146,7 +146,8 @@ async function applyAttendance(tx: AnyDb, params: AttendanceParams): Promise<Att
 export type AttendanceCandidate = {
   id: string
   name: string
-  email: string
+  /** null en una alumn@ sin cuenta. */
+  email: string | null
   /** Estado del plan para elegir qué cobrar: "Plan vigente · 5 clases", "Sin plan"… */
   planLabel: string
 }

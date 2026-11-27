@@ -15,6 +15,9 @@ import {
 } from "@/components/shared/ui/alert-dialog"
 import { requestPlanAction } from "@/app/dashboard/planes/actions"
 import { routes } from "@/lib/routes"
+import { PaymentReceiptInstructions } from "@/components/features/site/payment-receipt-instructions"
+import { receiptLinesFromDto, type ReceiptLineDto } from "@/lib/payment-instructions"
+import { authClient } from "@/lib/auth-client"
 
 /**
  * "Suscribirme" de la landing para quien ya tiene sesión. Activa el plan a
@@ -28,9 +31,14 @@ export function SubscribePlanButton(props: {
   className?: string
 }) {
   const router = useRouter()
+  const { data: session } = authClient.useSession()
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState(false)
-  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
+  const [result, setResult] = useState<{
+    ok: boolean
+    text: string
+    pendingPayments?: ReceiptLineDto[]
+  } | null>(null)
   const done = result?.ok === true
 
   async function subscribe() {
@@ -42,7 +50,7 @@ export function SubscribePlanButton(props: {
       const res = await requestPlanAction({ success: false }, fd)
       setResult(
         res.success
-          ? { ok: true, text: res.message ?? "Tu plan quedó activo." }
+          ? { ok: true, text: res.message ?? "Tu plan quedó activo.", pendingPayments: res.pendingPayments }
           : { ok: false, text: res.error ?? "No se pudo activar el plan. Intenta de nuevo." },
       )
     } catch {
@@ -82,9 +90,16 @@ export function SubscribePlanButton(props: {
             <AlertDialogDescription>
               {done
                 ? result.text
-                : `Queda activo hoy y puedes reservar de inmediato. Se genera un pago pendiente de ${props.priceLabel} que pagas en el estudio.`}
+                : `Queda activo hoy y puedes reservar de inmediato. Se genera un pago pendiente de ${props.priceLabel}: lo pagas en el estudio o por transferencia y mandas tu comprobante por WhatsApp.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {done && (result.pendingPayments?.length ?? 0) > 0 ? (
+            <PaymentReceiptInstructions
+              userName={session?.user.name ?? ""}
+              lines={receiptLinesFromDto(result.pendingPayments)}
+              className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"
+            />
+          ) : null}
           {result != null && !result.ok ? (
             <p role="alert" className="text-sm text-destructive">{result.text}</p>
           ) : null}

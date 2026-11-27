@@ -81,7 +81,7 @@ export function parseNavPermissionsJson(raw: string | null | undefined): NavPerm
     for (const item of mainNavItems) {
       const saved = rawMap[item.key]
       if (saved == null || typeof saved !== "object") {
-        out[item.key] = { root: true, admin: true, coach: false, alumno: false }
+        out[item.key] = { ...(item.defaultAccess ?? { root: true, admin: true, coach: false, alumno: false }) }
         continue
       }
       const row = { ...defaults[item.key] }

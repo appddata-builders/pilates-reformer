@@ -12,7 +12,7 @@ import { sendWelcomeNotification } from "@/lib/welcome-message"
 import { DEFAULT_STUDIO_NAME } from "@/lib/studio-branding-constants"
 import { CognitoPasswordError, EmailTakenError } from "@/lib/cognito"
 import { createUserAccount } from "@/lib/user-accounts"
-import { requestPlan } from "@/lib/plan-requests"
+import { getPlanRequestState, requestPlan } from "@/lib/plan-requests"
 import {
   canAccessHiddenRegistry,
   hiddenRegistrySchema,
@@ -117,12 +117,15 @@ export async function hiddenRegistryAction(
   const db = getDb()
 
   const [emailTaken] = await db
-    .select({ id: schema.user.id })
+    .select({ id: schema.user.id, cognitoId: schema.user.cognitoId, role: schema.user.role })
     .from(schema.user)
     .where(eq(schema.user.email, email))
     .limit(1)
 
-  if (emailTaken != null) {
+  // Una alumn@ que el estudio dio de alta sin cuenta sí se registra con su
+  // correo: la cuenta se queda con lo que ya tenía apartado.
+  const isGuest = emailTaken != null && emailTaken.cognitoId == null && emailTaken.role === "alumno"
+  if (emailTaken != null && !isGuest) {
     return {
       success: false,
       fieldErrors: { email: [REGISTRY_EMAIL_TAKEN_ERROR] },
@@ -152,16 +155,28 @@ export async function hiddenRegistryAction(
       estudio: policy?.studioName ?? DEFAULT_STUDIO_NAME,
     })
 
+    // Si el estudio ya le tenía un plan apartado, ése es su plan: pedir otro
+    // encima fallaría y confunde.
+    const linkedMessage = created.claimedGuest
+      ? "Encontramos lo que el estudio ya tenía registrado a tu nombre: tu plan, tus clases apartadas y tus pagos quedaron en tu cuenta."
+      : undefined
+    const guestHasPlan =
+      created.claimedGuest && (await getPlanRequestState(db, created.id)).current != null
+
     // El plan se activa aquí, en el servidor y junto con la cuenta, y no al
     // confirmar el código: así no se pierde si cierra la pantalla y confirma
     // después desde el login. Un fallo del plan no deshace la cuenta.
     const planId = getPlanIdFromForm(formData)
-    if (planId == null) return { success: true, email }
+    if (planId == null || guestHasPlan) return { success: true, email, planMessage: linkedMessage }
     try {
       const plan = await requestPlan(db, { userId: created.id, planId })
       return plan.ok
-        ? { success: true, email, planMessage: plan.message }
-        : { success: true, email, planError: plan.error }
+        ? {
+            success: true,
+            email,
+            planMessage: [linkedMessage, plan.message].filter(Boolean).join(" "),
+          }
+        : { success: true, email, planMessage: linkedMessage, planError: plan.error }
     } catch {
       return {
         success: true,

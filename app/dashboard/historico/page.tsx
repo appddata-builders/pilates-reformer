@@ -59,7 +59,7 @@ export default async function HistoricoPage({ searchParams }: { searchParams: Se
 
   const db = getDb()
 
-  let alumnas: { id: string; name: string; email: string }[] = []
+  let alumnas: { id: string; name: string; email: string | null }[] = []
   if (isAdminRoot) {
     alumnas = await db
       .select({
@@ -132,7 +132,7 @@ export default async function HistoricoPage({ searchParams }: { searchParams: Se
         ? (() => {
             const a = alumnas.find((x) => x.id === alumnaFilter)
             if (a == null) return "Reservas por alumna"
-            return `${a.name} (${a.email})`
+            return `${a.name} (${a.email ?? "sin cuenta"})`
           })()
         : `${bookings.length} reservas confirmadas en el periodo`
 
@@ -155,7 +155,7 @@ export default async function HistoricoPage({ searchParams }: { searchParams: Se
               <option value="">Todas las alumnas</option>
               {alumnas.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.name} ({a.email})
+                  {a.name} ({a.email ?? "sin cuenta"})
                 </option>
               ))}
             </select>
