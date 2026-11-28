@@ -3,7 +3,10 @@ export const dynamic = "force-dynamic"
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { getSession } from "@/lib/session"
-import { canManageModule } from "@/lib/staff-access.server"
+import { canDoStaffAction, canManageModule } from "@/lib/staff-access.server"
+import { STAFF_ACTION_COURTESY } from "@/lib/nav-permissions"
+import { listCourtesiesForUser } from "@/lib/courtesy"
+import { CourtesyButton } from "@/components/features/admin/courtesy-dialog"
 import { getDb } from "@/lib/db"
 import * as schema from "@/lib/db/schema"
 import { PageHeader } from "@/components/features/admin/page-header"
@@ -42,6 +45,7 @@ export default async function AlumnoDetailPage(props: { params: Promise<{ id: st
   const session = await getSession()
   const sessionRole = session?.user.role ?? ""
   const canManage = await canManageModule(sessionRole, "pagos")
+  const canGrantCourtesy = await canDoStaffAction(sessionRole, STAFF_ACTION_COURTESY)
 
   const [alumno] = await db
     .select()
@@ -87,6 +91,8 @@ export default async function AlumnoDetailPage(props: { params: Promise<{ id: st
     .where(eq(schema.payment.userId, id))
     .orderBy(desc(schema.payment.createdAt))
     .limit(10)
+
+  const courtesies = await listCourtesiesForUser(db, id)
 
   const today = new Date()
   today.setHours(0, 0, 0, 0)
@@ -150,6 +156,18 @@ export default async function AlumnoDetailPage(props: { params: Promise<{ id: st
               paymentId={pendingPayment.id}
               userName={alumno.name}
               amountLabel={pendingAmountLabel}
+            />
+          ) : null}
+          {canGrantCourtesy ? (
+            <CourtesyButton
+              target={{
+                id: alumno.id,
+                name: alumno.name,
+                planLabel:
+                  activeSub != null
+                    ? `${activeSub.planName}${remaining != null ? ` · ${remaining === 1 ? "1 clase" : `${remaining} clases`}` : ""}`
+                    : "Sin plan vigente",
+              }}
             />
           ) : null}
           <Button variant="outline" asChild>
@@ -265,6 +283,43 @@ export default async function AlumnoDetailPage(props: { params: Promise<{ id: st
           </Table>
         </CardContent>
       </Card>
+
+      {courtesies.length > 0 ? (
+        <Card className="border-none shadow-sm">
+          <CardHeader>
+            <CardTitle className="text-base font-medium">Cortesías</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Fecha</TableHead>
+                  <TableHead>Clases</TableHead>
+                  <TableHead>Motivo</TableHead>
+                  <TableHead>Se sumó a</TableHead>
+                  <TableHead>Dio</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {courtesies.map((c) => (
+                  <TableRow key={c.id}>
+                    <TableCell>{c.createdAt.toLocaleDateString("es-MX")}</TableCell>
+                    <TableCell className="tabular-nums">{c.classes}</TableCell>
+                    <TableCell className="max-w-[280px] whitespace-normal">
+                      {c.reason}
+                      {c.source === "clase_cancelada" ? (
+                        <Badge variant="outline" className="ml-2 text-[10px]">Clase cancelada</Badge>
+                      ) : null}
+                    </TableCell>
+                    <TableCell>{c.planName ?? "—"}</TableCell>
+                    <TableCell>{c.grantedByName}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card className="border-none shadow-sm">
         <CardHeader>

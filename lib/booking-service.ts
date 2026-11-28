@@ -11,7 +11,9 @@ import {
   evaluateStudentRelease,
   loadStudioCancellationPolicy,
 } from "@/lib/cancellation-policy"
-import { consumeClassFromSubscription, restoreClassToSubscription } from "@/lib/subscription-logic"
+import { consumeClassFromSubscription } from "@/lib/subscription-logic"
+import { returnClassToPlan } from "@/lib/courtesy"
+import { isCourtesyPlanId } from "@/lib/courtesy-plan"
 import {
   isSubscriptionCurrent,
   pickPrimarySubscription,
@@ -164,6 +166,7 @@ export async function checkBookableSubscriptionForUser(
       endDate: schema.subscription.endDate,
       isUnlimited: schema.subscription.isUnlimited,
       classesRemaining: schema.subscription.classesRemaining,
+      planId: schema.subscription.planId,
       planType: schema.plan.planType,
       daysPerWeek: schema.plan.daysPerWeek,
     })
@@ -187,6 +190,20 @@ export async function checkBookableSubscriptionForUser(
 
   const remaining = primary.isUnlimited ? null : (primary.classesRemaining ?? 0)
   let warning: string | undefined
+
+  if (!isSubscriptionCurrent(primary.status, primary.endDate) && isCourtesyPlanId(primary.planId)) {
+    // Las cortesías sí caducan: son un regalo con fecha, no clases pagadas.
+    const endDate =
+      primary.endDate instanceof Date
+        ? primary.endDate
+        : new Date(primary.endDate as unknown as number)
+    return {
+      ok: false,
+      message: `Tus clases de cortesía vencieron el ${formatShortDate(endDate)}.`,
+      reason: "expired",
+      subscriptionId: primary.id,
+    }
+  }
 
   if (!isSubscriptionCurrent(primary.status, primary.endDate)) {
     // Las clases que ya pagó no se pierden porque el periodo se venza: se dejan
@@ -781,20 +798,9 @@ export async function cancelBookingById(
   }
 
   if (restoreClass) {
-    const [activeSub] = await db
-      .select({ id: schema.subscription.id })
-      .from(schema.subscription)
-      .where(
-        and(
-          eq(schema.subscription.userId, booking.userId),
-          eq(schema.subscription.status, "active"),
-        ),
-      )
-      .limit(1)
-
-    if (activeSub) {
-      await restoreClassToSubscription(activeSub.id)
-    }
+    // Al plan con el que reserva, no a la primera suscripción activa: con un
+    // plan vencido y una cortesía a la vez, la clase va a la que usa.
+    await returnClassToPlan(db, booking.userId)
   }
 
   return {

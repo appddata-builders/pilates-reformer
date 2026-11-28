@@ -251,6 +251,31 @@ export const notification = pgTable("notification", {
   createdAt: timestamp("created_at", { precision: 3, mode: "date" }).notNull().defaultNow(),
 })
 
+/**
+ * Clases de cortesía que el staff le dio a una alumn@ (lib/courtesy.ts), a mano
+ * o al cancelar el estudio una clase que ya estaba pagada. Las clases en sí
+ * viven en la suscripción: se suman a su plan o abren el paquete Cortesía de 30
+ * días. Esta tabla es el registro de quién las dio, cuándo y por qué.
+ */
+export const classCourtesy = pgTable(
+  "class_courtesy",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    // Suscripción a la que se sumaron las clases.
+    subscriptionId: text("subscription_id").references(() => subscription.id, { onDelete: "set null" }),
+    classes: integer("classes").notNull(),
+    reason: text("reason").notNull(),
+    // "manual" desde el panel; "clase_cancelada" al cancelar el estudio una clase.
+    source: text("source").notNull().default("manual"),
+    bookingId: text("booking_id").references(() => booking.id, { onDelete: "set null" }),
+    grantedById: text("granted_by_id").references(() => user.id, { onDelete: "set null" }),
+    grantedByName: text("granted_by_name").notNull(),
+    createdAt: timestamp("created_at", { precision: 3, mode: "date" }).notNull().defaultNow(),
+  },
+  (t) => [index("class_courtesy_user_id_idx").on(t.userId)],
+)
+
 export const userRelations = relations(user, ({ many }) => ({
   subscriptions: many(subscription),
   bookings: many(booking),

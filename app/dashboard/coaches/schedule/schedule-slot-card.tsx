@@ -17,11 +17,17 @@ export type ScheduleSlotCardData = {
   isPast: boolean
   /** Día que ya pasó: se puede consultar la lista, pero no cambiar asistencias. */
   readOnly: boolean
+  /** Quien la ve puede cancelar esta clase en esta fecha. */
+  cancellable: boolean
   dateStr: string
 }
 
 /** Al hacer clic se abre la lista de alumn@s con reserva en esa fecha. */
-export function ScheduleSlotCard(props: { slot: ScheduleSlotCardData; canSeeRoster: boolean }) {
+export function ScheduleSlotCard(props: {
+  slot: ScheduleSlotCardData
+  canSeeRoster: boolean
+  canGrantCourtesy: boolean
+}) {
   const [rosterOpen, setRosterOpen] = useState(false)
   const s = props.slot
   const muted = s.disabled || s.isPast
@@ -74,6 +80,9 @@ export function ScheduleSlotCard(props: { slot: ScheduleSlotCardData; canSeeRost
         bookingDateStr={s.dateStr}
         timeLabel={s.timeLabel}
         readOnly={s.readOnly}
+        disabled={s.disabled}
+        cancellable={s.cancellable}
+        canGrantCourtesy={props.canGrantCourtesy}
       />
     </>
   )

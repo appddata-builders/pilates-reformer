@@ -260,6 +260,24 @@ export const notification = sqliteTable("notification", {
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
 })
 
+/** Registro de clases de cortesía; ver schema.pg.ts. */
+export const classCourtesy = sqliteTable(
+  "class_courtesy",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    subscriptionId: text("subscription_id").references(() => subscription.id, { onDelete: "set null" }),
+    classes: integer("classes").notNull(),
+    reason: text("reason").notNull(),
+    source: text("source").notNull().default("manual"),
+    bookingId: text("booking_id").references(() => booking.id, { onDelete: "set null" }),
+    grantedById: text("granted_by_id").references(() => user.id, { onDelete: "set null" }),
+    grantedByName: text("granted_by_name").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+  },
+  (t) => [index("class_courtesy_user_id_idx").on(t.userId)],
+)
+
 export const userRelations = relations(user, ({ many }) => ({
   subscriptions: many(subscription),
   bookings: many(booking),

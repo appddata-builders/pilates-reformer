@@ -15,6 +15,57 @@ export const ROLE_LABELS: Record<ConfigurableRole, string> = {
 export type NavPermissionRow = Record<ConfigurableRole, boolean>
 
 /**
+ * Acciones del staff que no son una sección del menú. Viven en el mismo mapa
+ * de Configuración → Permisos (`studio_policy.nav_permissions`), con su propia
+ * llave. Admin y root siempre pueden; la casilla decide si el coach también, y
+ * el admin se la puede quitar. La alumna nunca.
+ */
+export type StaffActionItem = {
+  key: string
+  title: string
+  description: string
+  defaultAccess: NavPermissionRow
+}
+
+export const STAFF_ACTION_CANCEL_CLASS = "accion:cancelar-clase"
+export const STAFF_ACTION_COURTESY = "accion:cortesias"
+export type StaffActionKey = typeof STAFF_ACTION_CANCEL_CLASS | typeof STAFF_ACTION_COURTESY
+
+export const staffActionItems: StaffActionItem[] = [
+  {
+    key: STAFF_ACTION_CANCEL_CLASS,
+    title: "Cancelar una clase (por el estudio)",
+    description: "Cancela todas las reservas de esa fecha sin importar la anticipación, regresa la clase a cada alumna y le avisa.",
+    defaultAccess: { root: true, admin: true, coach: true, alumno: false },
+  },
+  {
+    key: STAFF_ACTION_COURTESY,
+    title: "Dar clases de cortesía",
+    description: "Suma clases a su plan o, si no tiene, le abre un paquete Cortesía de 30 días.",
+    defaultAccess: { root: true, admin: true, coach: true, alumno: false },
+  },
+]
+
+const STAFF_ACTION_KEYS = new Set(staffActionItems.map((item) => item.key))
+
+/** Todo lo que guarda el mapa de permisos: secciones del menú y acciones. */
+const permissionItems: { key: string; defaultAccess?: NavPermissionRow }[] = [
+  ...mainNavItems,
+  ...staffActionItems,
+]
+
+/** Admin y root siempre; un coach si su casilla está marcada. */
+export function isStaffActionAllowed(
+  permissions: NavPermissionsMap,
+  action: StaffActionKey,
+  role: string | null | undefined,
+): boolean {
+  if (role === "admin" || role === "root") return true
+  if (role !== "coach") return false
+  return permissions[action]?.coach === true
+}
+
+/**
  * Qué columnas de Permisos puede cambiar cada rol. Root las ve todas; admin
  * decide qué ven coach y alumno, pero no toca las de root ni la suya, para que
  * no pueda quitarse acceso a sí misma ni a root.
@@ -39,13 +90,14 @@ export function mergeEditableNavPermissions(
   editableRoles: readonly ConfigurableRole[],
 ): NavPermissionsMap {
   const out: NavPermissionsMap = {}
-  for (const item of mainNavItems) {
+  for (const item of permissionItems) {
     const base = current[item.key] ?? { root: false, admin: false, coach: false, alumno: false }
     const row = { ...base }
     const incoming = submitted?.[item.key]
     for (const role of editableRoles) {
       if (incoming != null && typeof incoming[role] === "boolean") row[role] = incoming[role]
     }
+    if (STAFF_ACTION_KEYS.has(item.key)) row.alumno = false
     out[item.key] = row
   }
   return out
@@ -58,6 +110,11 @@ export function getDefaultNavPermissions(): NavPermissionsMap {
   const map: NavPermissionsMap = {}
   for (const item of mainNavItems) {
     map[item.key] = { root: false, admin: false, coach: false, alumno: false }
+  }
+  // Las acciones nacen con su acceso de fábrica: sin esto el coach perdía
+  // "Cancelar clase" y "Cortesías" en cuanto se reiniciaba la base.
+  for (const item of staffActionItems) {
+    map[item.key] = { ...item.defaultAccess }
   }
   return map
 }
@@ -78,7 +135,7 @@ export function parseNavPermissionsJson(raw: string | null | undefined): NavPerm
     if (parsed == null || typeof parsed !== "object") return defaults
     const out: NavPermissionsMap = { ...defaults }
     const rawMap = parsed as NavPermissionsMap
-    for (const item of mainNavItems) {
+    for (const item of permissionItems) {
       const saved = rawMap[item.key]
       if (saved == null || typeof saved !== "object") {
         out[item.key] = { ...(item.defaultAccess ?? { root: true, admin: true, coach: false, alumno: false }) }
@@ -90,6 +147,7 @@ export function parseNavPermissionsJson(raw: string | null | undefined): NavPerm
           row[role] = saved[role]
         }
       }
+      if (STAFF_ACTION_KEYS.has(item.key)) row.alumno = false
       out[item.key] = row
     }
     return out
@@ -177,7 +235,7 @@ export function getFirstAllowedDashboardUrl(
 
 export function serializeNavPermissions(map: NavPermissionsMap): string {
   const out: NavPermissionsMap = {}
-  for (const item of mainNavItems) {
+  for (const item of permissionItems) {
     const row = map[item.key]
     if (row != null) out[item.key] = row
   }

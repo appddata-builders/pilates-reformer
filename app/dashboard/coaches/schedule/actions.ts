@@ -9,6 +9,7 @@ import { dateRangeForDay } from "@/lib/booking-slot-options"
 
 export type SlotRosterStudent = {
   bookingId: string
+  userId: string
   name: string
   phone: string | null
   /** null en una alumn@ sin cuenta. */
@@ -56,6 +57,7 @@ export async function getSlotRosterAction(
   const rows = await db
     .select({
       bookingId: schema.booking.id,
+      userId: schema.booking.userId,
       name: schema.user.name,
       phone: schema.user.phone,
       email: schema.user.email,

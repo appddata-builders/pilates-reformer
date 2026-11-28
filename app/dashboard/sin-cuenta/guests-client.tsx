@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
-import { CalendarPlus, Link2, Pencil, Search, Tag, Trash2, X } from "lucide-react"
+import { CalendarPlus, Gift, Link2, Pencil, Search, Tag, Trash2, X } from "lucide-react"
 import { FaWhatsapp } from "react-icons/fa6"
 import { Badge } from "@/components/shared/ui/badge"
 import { Button } from "@/components/shared/ui/button"
@@ -19,6 +19,7 @@ import { cancelGuestBookingAction, deleteGuestAction } from "./actions"
 import { AssignPlanDialog, EditGuestDialog } from "./guest-dialogs"
 import { BookGuestDialog } from "./book-guest-dialog"
 import { LinkGuestDialog } from "./link-guest-dialog"
+import { CourtesyDialog } from "@/components/features/admin/courtesy-dialog"
 
 /** Lo que llega del servidor; las fechas ya vienen como texto. */
 export type GuestCardData = {
@@ -83,7 +84,19 @@ function PlanBadge(props: { plan: GuestCardData["plan"] }) {
   )
 }
 
-function GuestCard(props: { guest: GuestCardData; planes: PlanOption[]; todayStr: string }) {
+function planLabelFor(plan: GuestCardData["plan"]): string {
+  if (plan == null) return "Sin plan"
+  if (plan.isUnlimited) return `${plan.name} · ilimitado`
+  const classes = plan.classesRemaining === 1 ? "1 clase" : `${plan.classesRemaining ?? 0} clases`
+  return plan.current ? `${plan.name} · ${classes}` : `${plan.name} venció · ${classes}`
+}
+
+function GuestCard(props: {
+  guest: GuestCardData
+  planes: PlanOption[]
+  todayStr: string
+  canGrantCourtesy: boolean
+}) {
   const g = props.guest
   const router = useRouter()
   const { showDbActionFeedback } = useDbActionFeedback()
@@ -92,6 +105,7 @@ function GuestCard(props: { guest: GuestCardData; planes: PlanOption[]; todayStr
   const [planOpen, setPlanOpen] = useState(false)
   const [linkOpen, setLinkOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
+  const [courtesyOpen, setCourtesyOpen] = useState(false)
   const [releaseId, setReleaseId] = useState<string | null>(null)
   const releasing = g.upcoming.find((b) => b.bookingId === releaseId) ?? null
 
@@ -217,6 +231,18 @@ function GuestCard(props: { guest: GuestCardData; planes: PlanOption[]; todayStr
             <Pencil className="h-4 w-4" />
             Editar
           </Button>
+          {props.canGrantCourtesy ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="col-span-2 gap-2"
+              onClick={() => setCourtesyOpen(true)}
+            >
+              <Gift className="h-4 w-4" />
+              Dar cortesía
+            </Button>
+          ) : null}
           <Button
             type="button"
             size="sm"
@@ -247,6 +273,13 @@ function GuestCard(props: { guest: GuestCardData; planes: PlanOption[]; todayStr
         onOpenChange={setPlanOpen}
       />
       <LinkGuestDialog guestId={g.id} guestName={g.name} open={linkOpen} onOpenChange={setLinkOpen} />
+      {props.canGrantCourtesy ? (
+        <CourtesyDialog
+          open={courtesyOpen}
+          onOpenChange={setCourtesyOpen}
+          target={{ id: g.id, name: g.name, planLabel: planLabelFor(g.plan) }}
+        />
+      ) : null}
       <ConfirmRemoveDialog
         open={releasing != null}
         onOpenChange={(open) => {
@@ -275,7 +308,12 @@ function GuestCard(props: { guest: GuestCardData; planes: PlanOption[]; todayStr
   )
 }
 
-export function GuestsClient(props: { guests: GuestCardData[]; planes: PlanOption[]; todayStr: string }) {
+export function GuestsClient(props: {
+  guests: GuestCardData[]
+  planes: PlanOption[]
+  todayStr: string
+  canGrantCourtesy: boolean
+}) {
   const [query, setQuery] = useState("")
   const q = normalize(query)
   const visible =
@@ -313,7 +351,13 @@ export function GuestsClient(props: { guests: GuestCardData[]; planes: PlanOptio
       ) : (
         <div data-tour="page-table" className="grid items-stretch gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {visible.map((guest) => (
-            <GuestCard key={guest.id} guest={guest} planes={props.planes} todayStr={props.todayStr} />
+            <GuestCard
+              key={guest.id}
+              guest={guest}
+              planes={props.planes}
+              todayStr={props.todayStr}
+              canGrantCourtesy={props.canGrantCourtesy}
+            />
           ))}
         </div>
       )}

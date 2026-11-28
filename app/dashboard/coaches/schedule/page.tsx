@@ -19,6 +19,9 @@ import { isSlotPastToday } from "@/lib/class-timing"
 import { occurrenceDateForWeek } from "@/lib/slot-week-options"
 import { getMondayOfWeek } from "@/lib/site/schedule"
 import { routes } from "@/lib/routes"
+import { canDoStaffAction } from "@/lib/staff-access.server"
+import { STAFF_ACTION_CANCEL_CLASS, STAFF_ACTION_COURTESY } from "@/lib/nav-permissions"
+import { isWithinStudioCancelWindow } from "@/lib/studio-class-cancellation"
 import { DaySection } from "./day-section"
 
 const DAY_NAMES = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"]
@@ -112,6 +115,10 @@ export default async function CoachSchedulePage({
   const userId = getSessionUserId(session?.user)
   const isAlumno = isAlumnoRole(role)
   const canSeeRoster = role === "admin" || role === "root" || role === "coach"
+  const [canCancelClass, canGrantCourtesy] = await Promise.all([
+    canDoStaffAction(role, STAFF_ACTION_CANCEL_CLASS),
+    canDoStaffAction(role, STAFF_ACTION_COURTESY),
+  ])
 
   const db = getDb()
 
@@ -262,6 +269,9 @@ export default async function CoachSchedulePage({
       disabled: disabledKeys.has(`${slot.id}|${dateStr}`),
       isPast: isPastDay || (dateStr === todayStr && isSlotPastToday(slot, now)),
       readOnly: isPastDay,
+      // Se puede cancelar hoy, a futuro y hasta 7 días atrás (para arreglar una
+      // clase que se suspendió y nadie canceló a tiempo).
+      cancellable: canCancelClass && isWithinStudioCancelWindow(dateStr, now),
       minutes: minutesBetween(slot.startTime, slot.endTime),
     }
   })
@@ -373,10 +383,11 @@ export default async function CoachSchedulePage({
                 defaultOpen={dateStr === openDateStr}
               >
                 <div className="grid gap-3 border-t p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                  {dayCards.map(({ slot, booked, disabled, isPast, readOnly }) => (
+                  {dayCards.map(({ slot, booked, disabled, isPast, readOnly, cancellable }) => (
                     <ScheduleSlotCard
                       key={slot.id}
                       canSeeRoster={canSeeRoster}
+                      canGrantCourtesy={canGrantCourtesy}
                       slot={{
                         id: slot.id,
                         className: slot.className,
@@ -388,6 +399,7 @@ export default async function CoachSchedulePage({
                         disabled,
                         isPast,
                         readOnly,
+                        cancellable,
                         dateStr,
                       }}
                     />

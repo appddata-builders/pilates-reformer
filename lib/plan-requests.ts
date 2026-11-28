@@ -11,6 +11,7 @@ import { normalizeCouponCode } from "@/lib/coupon-pricing"
 import { createNotification } from "@/lib/notifications"
 import { subscriptionEndOfDay } from "@/lib/subscription-dates"
 import { isSubscriptionCurrent, pickPrimarySubscription } from "@/lib/subscription-display"
+import { isCourtesyPlanId } from "@/lib/courtesy-plan"
 
 /**
  * La alumna pide o renueva su plan desde "Mis planes". Reglas del estudio:
@@ -72,8 +73,8 @@ async function pendingPlanDebt(db: AnyDb, userId: string): Promise<number> {
   return rows.reduce((sum, row) => sum + row.amount, 0)
 }
 
-async function loadPrimarySubscription(db: AnyDb, userId: string) {
-  const subs = await db
+async function loadActiveSubscriptionRows(db: AnyDb, userId: string) {
+  return db
     .select({
       id: schema.subscription.id,
       userId: schema.subscription.userId,
@@ -88,7 +89,10 @@ async function loadPrimarySubscription(db: AnyDb, userId: string) {
     .from(schema.subscription)
     .innerJoin(schema.plan, eq(schema.subscription.planId, schema.plan.id))
     .where(and(eq(schema.subscription.userId, userId), eq(schema.subscription.status, "active")))
-  return pickPrimarySubscription(subs)
+}
+
+async function loadPrimarySubscription(db: AnyDb, userId: string) {
+  return pickPrimarySubscription(await loadActiveSubscriptionRows(db, userId))
 }
 
 function toDate(value: Date | number): Date {
@@ -112,6 +116,11 @@ export type PlanRequestState = {
   pendingPlanDebt: number
   /** Plan con periodo en curso: no se pide otro hasta que termine. */
   current: { planName: string; endDate: Date } | null
+  /**
+   * Paquete Cortesía vigente. No impide contratar un plan: al contratarlo sus
+   * clases pasan al plan nuevo.
+   */
+  courtesy: { classesLeft: number; endDate: Date } | null
   /** Plan cuyo periodo ya terminó: se puede renovar o elegir otro. */
   renewable: {
     planId: string
@@ -124,13 +133,31 @@ export type PlanRequestState = {
 }
 
 export async function getPlanRequestState(db: AnyDb, userId: string): Promise<PlanRequestState> {
-  const [plans, debt, primary] = await Promise.all([
+  const [plans, debt, rows] = await Promise.all([
     listRequestablePlans(db),
     pendingPlanDebt(db, userId),
-    loadPrimarySubscription(db, userId),
+    loadActiveSubscriptionRows(db, userId),
   ])
 
-  const state: PlanRequestState = { plans, pendingPlanDebt: debt, current: null, renewable: null }
+  const state: PlanRequestState = {
+    plans,
+    pendingPlanDebt: debt,
+    current: null,
+    courtesy: null,
+    renewable: null,
+  }
+
+  // La cortesía es un regalo del estudio, no un plan contratado: se reporta
+  // aparte y el resto de las reglas se calculan con los planes pagados.
+  const courtesy = pickPrimarySubscription(rows.filter((row) => isCourtesyPlanId(row.planId)))
+  if (courtesy != null && isSubscriptionCurrent(courtesy.status, courtesy.endDate)) {
+    state.courtesy = {
+      classesLeft: Math.max(0, courtesy.classesRemaining ?? 0),
+      endDate: toDate(courtesy.endDate),
+    }
+  }
+
+  const primary = pickPrimarySubscription(rows.filter((row) => !isCourtesyPlanId(row.planId)))
   if (primary == null) return state
 
   const endDate = toDate(primary.endDate)
@@ -215,7 +242,7 @@ async function requestPlanLocked(db: AnyDb, params: PlanRequestParams): Promise<
   // El periodo anterior terminó: se cierra como vencido, no como baja, y sus
   // clases sin usar pasan al plan nuevo.
   const carriedClasses =
-    state.renewable != null
+    state.renewable != null || state.courtesy != null
       ? await closeExpiredSubscriptionsCarryingClasses(db, params.userId)
       : 0
 
@@ -235,7 +262,7 @@ async function requestPlanLocked(db: AnyDb, params: PlanRequestParams): Promise<
   const isRenewal = state.renewable != null && state.renewable.planId === plan.id
   const carriedNote =
     carriedClasses > 0
-      ? ` Se sumaron ${carriedClasses === 1 ? "1 clase" : `${carriedClasses} clases`} que te quedaban de tu plan anterior.`
+      ? ` Se sumaron ${carriedClasses === 1 ? "1 clase" : `${carriedClasses} clases`} que te quedaban${state.renewable != null ? " de tu plan anterior" : " de cortesía"}.`
       : ""
 
   await createNotification(db, {
@@ -264,6 +291,10 @@ async function requestPlanLocked(db: AnyDb, params: PlanRequestParams): Promise<
 export async function sendPlanRenewalReminders(db: AnyDb, userId: string): Promise<void> {
   const primary = await loadPrimarySubscription(db, userId)
   if (primary == null) return
+  if (isCourtesyPlanId(primary.planId)) {
+    await sendCourtesyExpiryReminder(db, userId, primary)
+    return
+  }
 
   const [policy] = await db
     .select({ days: schema.studioPolicy.alertDaysBeforeExpiry })
@@ -302,4 +333,46 @@ export async function sendPlanRenewalReminders(db: AnyDb, userId: string): Promi
   if (already != null) return
 
   await createNotification(db, { userId, type: "plan_expiry", title, body })
+}
+
+/**
+ * La cortesía no se renueva: sólo se avisa una vez, unos días antes, si todavía
+ * le quedan clases por usar.
+ */
+async function sendCourtesyExpiryReminder(
+  db: AnyDb,
+  userId: string,
+  courtesy: { endDate: Date | number; classesRemaining: number | null },
+): Promise<void> {
+  const left = Math.max(0, courtesy.classesRemaining ?? 0)
+  if (left === 0) return
+  const [policy] = await db
+    .select({ days: schema.studioPolicy.alertDaysBeforeExpiry })
+    .from(schema.studioPolicy)
+    .limit(1)
+  const daysBefore = policy?.days ?? 3
+  const endDate = toDate(courtesy.endDate)
+  const msLeft = subscriptionEndOfDay(endDate).getTime() - Date.now()
+  if (msLeft < 0 || msLeft > daysBefore * 24 * 60 * 60 * 1000) return
+
+  const title = `Tus clases de cortesía vencen el ${formatDay(endDate)}`
+  const [already] = await db
+    .select({ id: schema.notification.id })
+    .from(schema.notification)
+    .where(
+      and(
+        eq(schema.notification.userId, userId),
+        eq(schema.notification.type, "plan_expiry"),
+        eq(schema.notification.title, title),
+      ),
+    )
+    .limit(1)
+  if (already != null) return
+
+  await createNotification(db, {
+    userId,
+    type: "plan_expiry",
+    title,
+    body: `Te ${left === 1 ? "queda 1 clase" : `quedan ${left} clases`} de cortesía. Resérvalas antes del ${formatDay(endDate)}.`,
+  })
 }

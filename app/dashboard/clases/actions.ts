@@ -6,7 +6,8 @@ import { getSession } from "@/lib/session"
 import { canManageModule } from "@/lib/staff-access.server"
 import { getDb } from "@/lib/db"
 import * as schema from "@/lib/db/schema"
-import { eq } from "drizzle-orm"
+import { and, count, eq, gte, lte } from "drizzle-orm"
+import { dateRangeForDay } from "@/lib/booking-slot-options"
 import { setSlotDisabledForDate } from "@/lib/slot-exceptions"
 
 export type ActionState = {
@@ -237,6 +238,30 @@ export async function setSlotWeekAvailabilityAction(
   const bookingDow = new Date(`${dateStr}T12:00:00`).getDay()
   if (bookingDow !== slot.dayOfWeek) {
     return { success: false, error: "La fecha no coincide con el día de esta clase" }
+  }
+
+  if (!available) {
+    // Apagar una fecha con reservas las dejaba confirmadas y con su clase
+    // descontada. Eso es cancelar la clase, que avisa y regresa cada clase.
+    const { start, end } = dateRangeForDay(dateStr)
+    const [booked] = await db
+      .select({ n: count() })
+      .from(schema.booking)
+      .where(
+        and(
+          eq(schema.booking.scheduleSlotId, id),
+          eq(schema.booking.status, "confirmed"),
+          gte(schema.booking.bookingDate, start),
+          lte(schema.booking.bookingDate, end),
+        ),
+      )
+    const n = Number(booked?.n ?? 0)
+    if (n > 0) {
+      return {
+        success: false,
+        error: `Esa fecha tiene ${n === 1 ? "1 reserva" : `${n} reservas`}. Usa «Cancelar clase» para avisar a cada alumna y regresarle su clase.`,
+      }
+    }
   }
 
   await setSlotDisabledForDate(db, id, dateStr, !available)

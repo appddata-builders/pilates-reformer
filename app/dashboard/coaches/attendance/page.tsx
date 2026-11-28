@@ -14,6 +14,9 @@ import { listDisabledSlotDateKeys } from "@/lib/slot-exceptions"
 import { AttendanceList, type AttendanceSlotGroup, type DaySlotOption } from "./attendance-list"
 import { getAttendanceCatalog } from "@/lib/coach-attendance"
 import { redirect } from "next/navigation"
+import { canDoStaffAction } from "@/lib/staff-access.server"
+import { STAFF_ACTION_COURTESY } from "@/lib/nav-permissions"
+import { CourtesyButton } from "@/components/features/admin/courtesy-dialog"
 
 type SearchParams = Promise<{ date?: string }>
 
@@ -27,6 +30,7 @@ export default async function CoachAttendancePage({
   const role = typeof session?.user?.role === "string" ? session.user.role : ""
 
   if (!["coach", "admin", "root"].includes(role)) redirect("/dashboard")
+  const canGrantCourtesy = await canDoStaffAction(role, STAFF_ACTION_COURTESY)
 
   const todayStr = localTodayStr()
   const dateStr = params.date ?? todayStr
@@ -150,6 +154,7 @@ export default async function CoachAttendancePage({
             Ver día
           </Button>
         </form>
+        {canGrantCourtesy ? <CourtesyButton size="sm" /> : null}
       </PageHeader>
 
       <AttendanceList

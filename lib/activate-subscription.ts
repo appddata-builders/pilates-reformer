@@ -12,6 +12,7 @@ import { isSubscriptionCurrent, pickPrimarySubscription } from "@/lib/subscripti
 import { voidPendingPaymentsForSubscriptions } from "@/lib/payment-cancellation"
 import { createNotification } from "@/lib/notifications"
 import { planCostPerClass, planIncludedClasses } from "@/lib/plan-quota"
+import { isCourtesyPlanId } from "@/lib/courtesy-plan"
 
 export async function activateSubscriptionForUser(
   db: AnyDb,
@@ -175,6 +176,10 @@ export async function cancelActiveSubscriptionsForUser(
  * Cierra como vencidos los periodos que ya terminaron y devuelve las clases
  * que les quedaban, para sumarlas al periodo nuevo. Lo que la alumna pagó no se
  * pierde porque el plan venza: se redime después o pasa al siguiente plan.
+ *
+ * El paquete Cortesía es la excepción: si sigue vigente sus clases pasan al
+ * plan nuevo (contratar un plan no debe quitarle el regalo), pero vencido sus
+ * clases ya caducaron y no pasan.
  */
 export async function closeExpiredSubscriptionsCarryingClasses(
   db: AnyDb,
@@ -182,6 +187,7 @@ export async function closeExpiredSubscriptionsCarryingClasses(
 ): Promise<number> {
   const active = await db
     .select({
+      planId: schema.subscription.planId,
       status: schema.subscription.status,
       endDate: schema.subscription.endDate,
       classesRemaining: schema.subscription.classesRemaining,
@@ -196,7 +202,10 @@ export async function closeExpiredSubscriptionsCarryingClasses(
     )
 
   const carried = active.reduce((sum, row) => {
-    if (row.isUnlimited === true || isSubscriptionCurrent(row.status, row.endDate)) return sum
+    if (row.isUnlimited === true) return sum
+    const current = isSubscriptionCurrent(row.status, row.endDate)
+    if (isCourtesyPlanId(row.planId)) return current ? sum + Math.max(0, row.classesRemaining ?? 0) : sum
+    if (current) return sum
     return sum + Math.max(0, row.classesRemaining ?? 0)
   }, 0)
 
@@ -402,6 +411,9 @@ async function applyUserPlanLocked(
     const activeRows = await db
       .select({
         id: schema.subscription.id,
+        planId: schema.subscription.planId,
+        status: schema.subscription.status,
+        endDate: schema.subscription.endDate,
         classesRemaining: schema.subscription.classesRemaining,
         isUnlimited: schema.subscription.isUnlimited,
         planType: schema.plan.planType,
@@ -420,6 +432,11 @@ async function applyUserPlanLocked(
     carriedClasses = activeRows.reduce((sum, row) => {
       if (row.isUnlimited === true) return sum
       const remaining = Math.max(0, row.classesRemaining ?? 0)
+      // Las cortesías vigentes pasan completas al plan nuevo (no tienen cobro
+      // que anular); las vencidas ya caducaron.
+      if (isCourtesyPlanId(row.planId)) {
+        return isSubscriptionCurrent(row.status, row.endDate) ? sum + remaining : sum
+      }
       if (!untouched.includes(row.id)) return sum + remaining
       const included = planIncludedClasses({
         planType: row.planType,

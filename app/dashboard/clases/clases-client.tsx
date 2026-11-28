@@ -45,6 +45,8 @@ export function ClasesClient(props: {
   activeCount: number
   coaches: CoachOption[]
   canManage: boolean
+  /** Puede cancelar una fecha con reservas (Configuración → Permisos). */
+  canCancelClass: boolean
   todayDow: number
   todayKey: string
 }) {
@@ -195,6 +197,7 @@ export function ClasesClient(props: {
                     slot={slot}
                     coaches={props.coaches}
                     canManage={props.canManage}
+                    canCancelClass={props.canCancelClass}
                     isPast={slot.isPast}
                     compact
                   />

@@ -2,7 +2,8 @@ export const dynamic = "force-dynamic"
 
 import { asc, eq } from "drizzle-orm"
 import { getSession } from "@/lib/session"
-import { canManageModule } from "@/lib/staff-access.server"
+import { canDoStaffAction, canManageModule } from "@/lib/staff-access.server"
+import { STAFF_ACTION_COURTESY } from "@/lib/nav-permissions"
 import { getDb } from "@/lib/db"
 import * as schema from "@/lib/db/schema"
 import { PageHeader } from "@/components/features/admin/page-header"
@@ -25,6 +26,7 @@ export default async function SinCuentaPage() {
     return <NoAccessPanel />
   }
 
+  const canGrantCourtesy = await canDoStaffAction(session.user.role, STAFF_ACTION_COURTESY)
   const db = getDb()
   const [guests, planRows] = await Promise.all([
     listGuestAlumnos(db),
@@ -83,7 +85,12 @@ export default async function SinCuentaPage() {
         todo pasa a su cuenta solo; si usa otro correo, vincúlala desde su tarjeta.
       </div>
 
-      <GuestsClient guests={cards} planes={planes} todayStr={localTodayStr()} />
+      <GuestsClient
+        guests={cards}
+        planes={planes}
+        todayStr={localTodayStr()}
+        canGrantCourtesy={canGrantCourtesy}
+      />
     </div>
   )
 }

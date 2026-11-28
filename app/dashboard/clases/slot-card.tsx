@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
-import { Ban, CalendarOff, CircleCheck, Pencil, Trash2 } from "lucide-react"
+import { Ban, CalendarOff, CircleCheck, CloudRain, Pencil, Trash2 } from "lucide-react"
 import { Badge } from "@/components/shared/ui/badge"
 import { Button } from "@/components/shared/ui/button"
 import { Card, CardContent } from "@/components/shared/ui/card"
@@ -23,6 +23,7 @@ import {
 } from "@/components/shared/ui/alert-dialog"
 import { DbActionSuccessEffect } from "@/components/features/admin/db-action-feedback"
 import { ConfirmRemoveDialog } from "@/components/features/admin/confirm-remove-dialog"
+import { CancelClassDialog } from "@/components/features/admin/cancel-class-dialog"
 import {
   deleteSlotAction,
   setSlotWeekAvailabilityAction,
@@ -81,6 +82,8 @@ export type SlotCardData = {
   isActive: boolean
   bookedToday: number
   disabledDates: string[]
+  /** Reservas confirmadas por fecha (YYYY-MM-DD) en las semanas que se gestionan. */
+  bookedByDate: Record<string, number>
   /** Próxima fecha en que se imparte, para listar a las inscritas. */
   nextDateStr: string
   isPast?: boolean
@@ -90,6 +93,8 @@ export function SlotCard(props: {
   slot: SlotCardData
   coaches: CoachOption[]
   canManage: boolean
+  /** Puede cancelar una fecha que ya tiene reservas. */
+  canCancelClass?: boolean
   compact?: boolean
   /** Clase de hoy cuya hora ya terminó: se atenúa. */
   isPast?: boolean
@@ -99,6 +104,7 @@ export function SlotCard(props: {
   const [weeksOpen, setWeeksOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deactivateOpen, setDeactivateOpen] = useState(false)
+  const [cancelDate, setCancelDate] = useState<{ dateStr: string; booked: number } | null>(null)
   const [editState, editAction, editPending] = useActionState(updateSlotAction, initial)
   const [deleteState, deleteAction, deletePending] = useActionState(deleteSlotAction, initial)
   const [toggleState, toggleAction, togglePending] = useActionState(toggleSlotAction, initial)
@@ -149,6 +155,7 @@ export function SlotCard(props: {
       ...week,
       dateStr,
       available: !disabledSet.has(dateStr),
+      booked: slot.bookedByDate[dateStr] ?? 0,
       dateLabel: occurrence.toLocaleDateString("es-MX", {
         weekday: "short",
         day: "numeric",
@@ -280,37 +287,98 @@ export function SlotCard(props: {
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
             Inhabilita solo la fecha de esta clase en una semana. El horario recurrente se mantiene.
+            Si la fecha ya tiene reservas, se cancela la clase: cada alumna recupera su clase y
+            recibe un aviso.
           </p>
           <div className="space-y-2 max-h-[360px] overflow-y-auto">
-            {weekOptions.map((week) => (
-              <div
-                key={week.dateStr}
-                className="flex items-center justify-between gap-3 rounded-md border px-3 py-2"
-              >
-                <div className="min-w-0">
-                  <p className="text-sm font-medium truncate">{week.label}</p>
-                  <p className="text-xs text-muted-foreground capitalize">{week.dateLabel}</p>
+            {weekOptions.map((week) => {
+              const bookedLabel =
+                week.booked === 1 ? "1 reserva" : `${week.booked} reservas`
+              // Con reservas, apagar la fecha es cancelar la clase: se avisa y
+              // se regresa la clase a cada alumna en lugar de dejarlas colgadas.
+              const needsCancel = week.booked > 0
+              return (
+                <div key={week.dateStr} className="space-y-2 rounded-md border px-3 py-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium truncate">{week.label}</p>
+                      <p className="text-xs text-muted-foreground capitalize">
+                        {week.dateLabel}
+                        {week.booked > 0 ? ` · ${bookedLabel}` : ""}
+                      </p>
+                    </div>
+                    {week.available && needsCancel ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="text-xs h-8 shrink-0"
+                        disabled={!props.canCancelClass}
+                        title={
+                          props.canCancelClass
+                            ? "Cancelar la clase de esta fecha"
+                            : "Tiene reservas: necesitas el permiso «Cancelar una clase»"
+                        }
+                        onClick={() => setCancelDate({ dateStr: week.dateStr, booked: week.booked })}
+                      >
+                        Disponible
+                      </Button>
+                    ) : (
+                      <form action={weekAction}>
+                        <input type="hidden" name="id" value={slot.id} />
+                        <input type="hidden" name="date" value={week.dateStr} />
+                        <input type="hidden" name="available" value={week.available ? "false" : "true"} />
+                        <Button
+                          type="submit"
+                          size="sm"
+                          variant={week.available ? "outline" : "default"}
+                          className="text-xs h-8 shrink-0"
+                          disabled={weekPending}
+                        >
+                          {week.available ? "Disponible" : "No disponible"}
+                        </Button>
+                      </form>
+                    )}
+                  </div>
+                  {!week.available && needsCancel ? (
+                    <div className="flex items-center justify-between gap-2 rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-900">
+                      <span>
+                        No se imparte, pero {week.booked === 1 ? "sigue 1 reserva activa" : `siguen ${bookedLabel} activas`}.
+                      </span>
+                      {props.canCancelClass ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 shrink-0 gap-1 text-xs"
+                          onClick={() => setCancelDate({ dateStr: week.dateStr, booked: week.booked })}
+                        >
+                          <CloudRain className="h-3.5 w-3.5" />
+                          Cancelar reservas
+                        </Button>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
-                <form action={weekAction}>
-                  <input type="hidden" name="id" value={slot.id} />
-                  <input type="hidden" name="date" value={week.dateStr} />
-                  <input type="hidden" name="available" value={week.available ? "false" : "true"} />
-                  <Button
-                    type="submit"
-                    size="sm"
-                    variant={week.available ? "outline" : "default"}
-                    className="text-xs h-8 shrink-0"
-                    disabled={weekPending}
-                  >
-                    {week.available ? "Disponible" : "No disponible"}
-                  </Button>
-                </form>
-              </div>
-            ))}
+              )
+            })}
           </div>
           {weekState.error ? <p className="text-destructive text-sm">{weekState.error}</p> : null}
         </DialogContent>
       </Dialog>
+
+      {cancelDate != null ? (
+        <CancelClassDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setCancelDate(null)
+          }}
+          scheduleSlotId={slot.id}
+          dateStr={cancelDate.dateStr}
+          classLabel={`${slot.className} · ${timeLabel}`}
+          bookedCount={cancelDate.booked}
+        />
+      ) : null}
 
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent className="max-w-md">

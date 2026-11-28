@@ -2,8 +2,11 @@
 
 import { useEffect, useState } from "react"
 import { AttendanceControls } from "../attendance/attendance-controls"
-import { Users } from "lucide-react"
+import { CloudRain, Gift, Users } from "lucide-react"
 import { Badge } from "@/components/shared/ui/badge"
+import { Button } from "@/components/shared/ui/button"
+import { CancelClassDialog } from "@/components/features/admin/cancel-class-dialog"
+import { CourtesyDialog, type CourtesyTarget } from "@/components/features/admin/courtesy-dialog"
 import {
   Dialog,
   DialogContent,
@@ -21,8 +24,17 @@ export function SlotRosterDialog(props: {
   timeLabel: string
   /** Día que ya pasó: se muestra la lista sin los botones de asistencia. */
   readOnly?: boolean
+  /** La fecha ya está marcada como No disponible. */
+  disabled?: boolean
+  /** Puede cancelar la clase de esta fecha (permiso y ventana de 7 días). */
+  cancellable?: boolean
+  canGrantCourtesy?: boolean
 }) {
   const [loaded, setLoaded] = useState<{ key: string; roster: SlotRoster } | null>(null)
+  const [cancelOpen, setCancelOpen] = useState(false)
+  // Se conserva la alumna al cerrar, para que el diálogo no cambie mientras se va.
+  const [courtesyFor, setCourtesyFor] = useState<CourtesyTarget | null>(null)
+  const [courtesyOpen, setCourtesyOpen] = useState(false)
   const [revision, setRevision] = useState(0)
   const requestKey = `${props.scheduleSlotId}:${props.bookingDateStr}:${revision}`
   const loading = loaded?.key !== requestKey
@@ -40,6 +52,7 @@ export function SlotRosterDialog(props: {
   const students = roster?.ok ? roster.students : []
 
   return (
+    <>
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <DialogContent className="flex max-h-[85vh] max-w-md flex-col gap-0 p-0">
         <DialogHeader className="shrink-0 border-b px-6 py-4">
@@ -88,15 +101,33 @@ export function SlotRosterDialog(props: {
                       </div>
                     )}
                   </div>
-                  {s.attended === true ? (
-                    <Badge className="border-green-200 bg-green-100 text-[10px] text-green-700">
-                      Asistió
-                    </Badge>
-                  ) : s.attended === false ? (
-                    <Badge variant="outline" className="text-[10px] text-muted-foreground">
-                      No asistió
-                    </Badge>
-                  ) : null}
+                  <div className="flex shrink-0 flex-col items-end gap-1.5">
+                    {s.attended === true ? (
+                      <Badge className="border-green-200 bg-green-100 text-[10px] text-green-700">
+                        Asistió
+                      </Badge>
+                    ) : s.attended === false ? (
+                      <Badge variant="outline" className="text-[10px] text-muted-foreground">
+                        No asistió
+                      </Badge>
+                    ) : null}
+                    {props.canGrantCourtesy ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 gap-1 px-2 text-xs text-muted-foreground"
+                        title={`Dar clases de cortesía a ${s.name}`}
+                        onClick={() => {
+                          setCourtesyFor({ id: s.userId, name: s.name })
+                          setCourtesyOpen(true)
+                        }}
+                      >
+                        <Gift className="h-3.5 w-3.5" />
+                        Cortesía
+                      </Button>
+                    ) : null}
+                  </div>
                 </li>
               ))}
             </ul>
@@ -104,11 +135,43 @@ export function SlotRosterDialog(props: {
         </div>
 
         {roster?.ok ? (
-          <div className="shrink-0 border-t px-6 py-3 text-sm text-muted-foreground">
-            {students.length} de {roster.capacity} lugares ocupados
+          <div className="flex shrink-0 items-center justify-between gap-3 border-t px-6 py-3 text-sm text-muted-foreground">
+            <span>
+              {students.length} de {roster.capacity} lugares ocupados
+              {props.disabled ? " · No se imparte" : ""}
+            </span>
+            {/* Ya cancelada y sin nadie apartado no queda nada por hacer. */}
+            {props.cancellable && (!props.disabled || students.length > 0) ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                onClick={() => setCancelOpen(true)}
+              >
+                <CloudRain className="h-4 w-4" />
+                Cancelar clase
+              </Button>
+            ) : null}
           </div>
         ) : null}
       </DialogContent>
     </Dialog>
+
+    {roster?.ok ? (
+      <CancelClassDialog
+        open={cancelOpen}
+        onOpenChange={setCancelOpen}
+        scheduleSlotId={props.scheduleSlotId}
+        dateStr={props.bookingDateStr}
+        classLabel={`${roster.className} · ${props.timeLabel}`}
+        bookedCount={students.filter((s) => s.attended == null).length}
+        onDone={() => setRevision((value) => value + 1)}
+      />
+    ) : null}
+    {courtesyFor != null ? (
+      <CourtesyDialog open={courtesyOpen} onOpenChange={setCourtesyOpen} target={courtesyFor} />
+    ) : null}
+    </>
   )
 }

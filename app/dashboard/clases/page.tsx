@@ -1,7 +1,8 @@
 export const dynamic = "force-dynamic"
 
 import { getSession } from "@/lib/session"
-import { canManageModule } from "@/lib/staff-access.server"
+import { canDoStaffAction, canManageModule } from "@/lib/staff-access.server"
+import { STAFF_ACTION_CANCEL_CLASS } from "@/lib/nav-permissions"
 import { getDb } from "@/lib/db"
 import * as schema from "@/lib/db/schema"
 import { eq, and, gte, lte, asc } from "drizzle-orm"
@@ -16,6 +17,7 @@ export default async function ClasesPage() {
   const session = await getSession()
   const role = session?.user?.role ?? ""
   const canManage = await canManageModule(role, "clases")
+  const canCancelClass = await canDoStaffAction(role, STAFF_ACTION_CANCEL_CLASS)
   // El coach con permiso de Clases las administra completas, instructor incluido.
   const hideInstructor = hidesInstructorAssignment(role) && !canManage
 
@@ -68,6 +70,30 @@ export default async function ClasesPage() {
     countMap.set(slot.id, n)
   }
 
+  // Reservas por fecha en las semanas de "Disponibilidad por semana": una fecha
+  // con reservas no se apaga en silencio, se cancela avisando a cada alumna.
+  const weekBookingRows = await db
+    .select({
+      slotId: schema.booking.scheduleSlotId,
+      bookingDate: schema.booking.bookingDate,
+    })
+    .from(schema.booking)
+    .where(
+      and(
+        eq(schema.booking.status, "confirmed"),
+        gte(schema.booking.bookingDate, exceptionRangeStart),
+        lte(schema.booking.bookingDate, exceptionRangeEnd),
+      ),
+    )
+  const bookedBySlotDate = new Map<string, Record<string, number>>()
+  for (const row of weekBookingRows) {
+    const d = row.bookingDate instanceof Date ? row.bookingDate : new Date(row.bookingDate as unknown as number)
+    const dateStr = toLocalDateStr(d)
+    const bySlot = bookedBySlotDate.get(row.slotId) ?? {}
+    bySlot[dateStr] = (bySlot[dateStr] ?? 0) + 1
+    bookedBySlotDate.set(row.slotId, bySlot)
+  }
+
   const disabledKeys = await listDisabledSlotDateKeys(db, exceptionRangeStart, exceptionRangeEnd)
   const disabledBySlot = new Map<string, string[]>()
   for (const key of disabledKeys) {
@@ -106,6 +132,7 @@ export default async function ClasesPage() {
     isActive: slot.isActive,
     bookedToday: countMap.get(slot.id) ?? 0,
     disabledDates: disabledBySlot.get(slot.id) ?? [],
+    bookedByDate: bookedBySlotDate.get(slot.id) ?? {},
     nextDateStr: toLocalDateStr(nextOccurrenceForDayOfWeek(slot.dayOfWeek)),
     isPast: isSlotPastToday(slot, now),
   }))
@@ -116,6 +143,7 @@ export default async function ClasesPage() {
       activeCount={activeCount}
       coaches={canManage ? coaches : []}
       canManage={canManage}
+      canCancelClass={canCancelClass}
       todayDow={now.getDay()}
       todayKey={toLocalDateStr(now)}
     />
